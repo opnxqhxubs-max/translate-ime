@@ -1,0 +1,19 @@
+# build output
+bin/
+obj/
+*.user
+.vs/
+tools/ime-selftest/*.exe
+tools/ime-selftest/*.obj
+tools/ime-selftest/*.lib
+tools/ime-selftest/*.exp
+
+# the IME itself is a fork of rime/weasel in its own repository (branch translate-ime);
+# clone it into weasel/ (see README)
+weasel/
+
+# downloaded third-party data (rime-ice), see README
+third_party/
+
+# private development log
+SPEC.md

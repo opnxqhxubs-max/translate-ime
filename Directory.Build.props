@@ -1,0 +1,4 @@
+<Project>
+  <!-- Stops MSBuild from inheriting a Directory.Build.props from a parent folder
+       (settings such as CopyLocalLockFileAssemblies=false would drop the Windows SDK projection DLLs). -->
+</Project>

@@ -1,0 +1,114 @@
+// TranslatorAgent 配置文件（JSON，允许 // 注释和结尾逗号）。
+// 程序从不改写这个文件；用 /lang/cycle 切换的语言记在同目录的 state.json 里。
+// 改完后在托盘菜单里点「重新加载配置」（改端口需要重启程序）。
+{
+  // 本地 HTTP 服务端口，只监听 127.0.0.1。WeaselServer 也要用同一个端口。
+  "port": 18765,
+
+  "llm": {
+    // OpenAI 兼容接口的地址。本地 Ollama：http://127.0.0.1:11434/v1
+    "base_url": "http://127.0.0.1:11434/v1",
+    "model": "qwen3:4b-instruct-2507-q4_K_M",
+    // DeepSeek：base_url "https://api.deepseek.com"，model "deepseek-flash"（或 "deepseek-v4-pro"），
+    //   api_key_env "DEEPSEEK_API_KEY"，response_format "json_object"，
+    //   extra_body { "thinking": { "type": "disabled" } }（V4 默认开思考，翻译不需要）。
+    // 存放 API key 的环境变量名，比如 "DEEPSEEK_API_KEY"。key 只放环境变量，不要写进文件。留空表示不发送 key（本地 Ollama 不需要）。
+    "api_key_env": "",
+    // ""：直连（忽略系统代理）；"system"：用系统代理；也可以写 "http://127.0.0.1:7897"。
+    "proxy": "",
+    "timeout_seconds": 30,
+    "temperature": 0.3,
+    "max_tokens": 600,
+    // 结构化输出方式：json_schema（OpenAI、Ollama）| json_object（DeepSeek 等）| none
+    "response_format": "json_schema",
+    // 原样合并进请求体的额外字段。
+    // keep_alive 让 Ollama 把模型常驻显存 30 分钟（默认只有 5 分钟），换成云端 API 时要删掉这一项。
+    // 支持思考的模型可以再加 "think": false。
+    "extra_body": { "keep_alive": "30m" }
+  },
+
+  // 回译（back_formal / back_casual，把译文翻回中文供核对）：
+  //   "separate"：翻译完成后再单独调用一次模型，这次调用看不到中文原文，回译能如实暴露误译；
+  //   "off"：不生成回译，更快。
+  "back_translation": "separate",
+  // 启动和重新加载配置时，先发一个很小的请求让模型加载进显存
+  "warmup": true,
+  // 缓存多少条翻译结果
+  "cache_size": 500,
+  // 日志里是否记录原文和译文（默认只记录长度和耗时）
+  "log_text": false,
+
+  // 没有按程序配置时的默认目标语言（填 languages 里的 code）和默认风格（formal / casual）
+  "default_target": "en",
+  "default_style": "casual",
+
+  // 目标语言列表，/lang/cycle 按这个顺序轮换。
+  // code：接口里用的代号；name：界面显示的名字；prompt_name：填进提示词 {target_lang} 的名字。
+  "languages": [
+    { "code": "en", "name": "English",   "prompt_name": "英语" },
+    { "code": "ja", "name": "日本語",     "prompt_name": "日语" },
+    { "code": "ko", "name": "한국어",     "prompt_name": "韩语" },
+    { "code": "ru", "name": "Русский",   "prompt_name": "俄语" },
+    { "code": "es", "name": "Español",   "prompt_name": "西班牙语" },
+    { "code": "fr", "name": "Français",  "prompt_name": "法语" },
+    { "code": "de", "name": "Deutsch",   "prompt_name": "德语" },
+    { "code": "pt", "name": "Português", "prompt_name": "葡萄牙语" }
+  ],
+
+  // 按程序（exe 名，小写）单独配置。没列出的程序用上面的默认值。
+  // 游戏还可以单独设 send_mode / auto_enter / char_interval_ms（游戏输入）和 ocr_language（聊天翻译）。
+  "apps": {
+    // "discord.exe": { "target": "en", "style": "casual" },
+    // "line.exe":    { "target": "ja", "style": "formal" },
+    // "somegame.exe": { "target": "ru", "send_mode": "paste", "auto_enter": true, "ocr_language": "en-US" }
+  },
+
+  // 游戏模式：在游戏里打开聊天框后按热键，弹出输入小窗，回车把译文打进游戏。
+  "game": {
+    "hotkey": "Control+Alt+g",
+    // 小窗里切换这个游戏目标语言的按键
+    "lang_cycle_key": "Control+Alt+l",
+    // unicode：逐字模拟输入（默认）；paste：用剪贴板粘贴（游戏收不到 unicode 输入时用）
+    "send_mode": "unicode",
+    // unicode 模式下每个字之间的间隔（毫秒）。太小会乱码：实测新版记事本 15ms 乱码、30ms 正常。游戏如果收得快可以调小，丢字就调大
+    "char_interval_ms": 30,
+    // 打完字后自动按回车发出去
+    "auto_enter": false,
+    // 切回游戏窗口后等多久再开始输入（毫秒）
+    "focus_delay_ms": 80,
+    // 停止打字多久后开始翻译（毫秒）
+    "debounce_ms": 400,
+    // 小窗弹出时切到的输入语言（用来打中文）；"" 表示不切换
+    "ime_language": "zh-CN"
+  },
+
+  // 聊天翻译叠加层：在游戏里框选聊天区域，自动 OCR 别人发的消息，翻成中文显示在旁边。
+  // 游戏要用无边框窗口模式，独占全屏下截不到图、叠加层也显示不出来。
+  "chat": {
+    "select_hotkey": "Control+Alt+r",
+    "toggle_hotkey": "Control+Alt+c",
+    // 多久截一次图（毫秒）
+    "interval_ms": 800,
+    // OCR 语言（Windows 自带 OCR，要装对应语言包）。本机已有：en-US、zh-Hans-CN
+    "ocr_language": "en-US",
+    // 截图放大倍数，游戏字小的话 2 倍识别率高很多
+    "ocr_scale": 2,
+    // 翻译成什么语言（填进 incoming_prompt.md 的 {target_lang}）
+    "target_name": "简体中文",
+    // 本来就是中文的行不翻译
+    "skip_chinese": true,
+    // 最多显示几条；每条显示多少秒，0 表示一直留着、直到被新消息挤掉（超过 1 分钟的会变暗）。
+    // 聊天翻译开着、游戏在前台时，叠加层一直显示，没有消息时显示「等待新消息」。
+    "max_lines": 6,
+    "display_seconds": 0,
+    "font_size": 12,
+    // 译文上方是否显示原文（小字）
+    "show_original": false,
+    // 叠加层放在聊天区域的哪一侧：above / below / left / right。放不下会自动换一侧，永远不会盖住聊天区域。
+    "overlay_position": "above",
+    // 背景不透明度 0–255
+    "background_alpha": 170,
+    // 调试：把每次 OCR 的结果写进日志（含聊天原文），并把最后一次截图存成 chat-capture.png
+    "debug": false
+  }
+}

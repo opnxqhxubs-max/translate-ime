@@ -1,0 +1,61 @@
+# translate-ime：复制到 Rime 用户目录（tools\install-rime-ice.ps1 会一起复制），然后「重新部署」。
+patch:
+  # TranslatorAgent 的游戏模式小窗本身就会翻译，在它里面关掉翻译模式（SPEC 3.1）。
+  "app_options/translatoragent.exe":
+    translate_mode: false
+
+  # ---- 外观：浅色简洁（方案 A）--------------------------------------------------
+  # 白底、细灰边、圆角，选中项是蓝色胶囊；标签和回译用浅灰小字。
+  # Windows 深色模式下也用这一套（用户选的是浅色）。
+  "style/color_scheme": translate_light
+  "style/color_scheme_dark": translate_light
+  "style/font_face": "Microsoft YaHei UI"
+  "style/label_font_face": "Microsoft YaHei UI"
+  "style/comment_font_face": "Microsoft YaHei UI"
+  "style/font_point": 13
+  "style/label_font_point": 11
+  "style/comment_font_point": 11
+  # 标签不加点：翻译菜单的标签是「正式 / 口语 / 原文」
+  "style/label_format": "%s"
+  # 鼠标悬停时淡淡高亮
+  "style/hover_type": semi_hilite
+  "style/layout/border_width": 1
+  "style/layout/corner_radius": 10
+  "style/layout/round_corner": 7
+  "style/layout/margin_x": 10
+  "style/layout/margin_y": 8
+  "style/layout/spacing": 8
+  "style/layout/candidate_spacing": 3
+  "style/layout/hilite_spacing": 8
+  "style/layout/hilite_padding_x": 8
+  "style/layout/hilite_padding_y": 4
+  "style/layout/shadow_radius": 10
+  "style/layout/shadow_offset_x": 0
+  "style/layout/shadow_offset_y": 3
+  "style/layout/min_width": 180
+  # 很长的译文换行，而不是把窗口拉得很宽
+  "style/layout/max_width": 520
+
+  "preset_color_schemes/translate_light":
+    name: "浅色简洁（translate-ime）"
+    color_format: argb
+    back_color: 0xFFFFFFFF
+    border_color: 0xFFE3E3E8
+    shadow_color: 0x22000000
+    # 拼音（preedit）：正在编辑的那段用蓝字
+    text_color: 0xFF1F1F24
+    hilited_text_color: 0xFF2563EB
+    hilited_back_color: 0x00FFFFFF
+    # 候选
+    candidate_text_color: 0xFF1F1F24
+    candidate_back_color: 0x00FFFFFF
+    label_color: 0xFF8A8A95
+    comment_text_color: 0xFF8A8A95
+    # 选中项：蓝底白字
+    hilited_candidate_text_color: 0xFFFFFFFF
+    hilited_candidate_back_color: 0xFF2563EB
+    hilited_label_color: 0xFFDBE6FF
+    hilited_comment_text_color: 0xFFDBE6FF
+    hilited_mark_color: 0x00000000
+    prevpage_color: 0xFF8A8A95
+    nextpage_color: 0xFF8A8A95

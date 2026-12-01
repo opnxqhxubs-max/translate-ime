@@ -1,0 +1,11 @@
+# translate-ime：在方案菜单（F4 / Ctrl+`）里加一个「翻译模式」开关，切换时提示「原文 / 翻译」。
+# 开关本身由服务端用 get_option("translate_mode") 读取；快捷键在 default.custom.yaml 里绑定。
+patch:
+  "switches/@next":
+    name: translate_mode
+    reset: 0
+    states: [ 原文, 翻译 ]
+  # 任务栏输入法图标和中英切换提示用的图标（浅色简洁方案 A，tools\make-icons.ps1 生成）。
+  # 路径相对 Rime 用户目录：把 rime-config\icons 下的 ico 一起复制过去。
+  "schema/icon": ti-zh.ico
+  "schema/ascii_icon": ti-en.ico

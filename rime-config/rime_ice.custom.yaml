@@ -1,0 +1,11 @@
+# translate-ime：雾凇拼音（rime_ice）的定制。复制到 Rime 用户目录后「重新部署」
+# （tools\install-rime-ice.ps1 会一起复制）。
+patch:
+  # 翻译模式开关，和 luna_pinyin_simp 里的一样：方案菜单（F4 / Ctrl+`）里能看到，快捷键 Ctrl+Shift+6。
+  "switches/@next":
+    name: translate_mode
+    reset: 0
+    states: [ 原文, 翻译 ]
+  # 浅色简洁方案的「中 / 英」图标（tools\make-icons.ps1 生成）
+  "schema/icon": ti-zh.ico
+  "schema/ascii_icon": ti-en.ico

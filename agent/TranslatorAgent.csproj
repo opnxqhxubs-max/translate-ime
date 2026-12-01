@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 10 SDK projection: needed for Windows.Media.Ocr (chat overlay). -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>TranslatorAgent</AssemblyName>
+    <RootNamespace>TranslatorAgent</RootNamespace>
+    <Version>0.4.0</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Defaults\config.json" LogicalName="default-config.json" />
+    <EmbeddedResource Include="Defaults\prompt.md" LogicalName="default-prompt.md" />
+    <EmbeddedResource Include="Defaults\back_prompt.md" LogicalName="default-back-prompt.md" />
+    <EmbeddedResource Include="Defaults\incoming_prompt.md" LogicalName="default-incoming-prompt.md" />
+  </ItemGroup>
+
+</Project>

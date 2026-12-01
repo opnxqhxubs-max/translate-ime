@@ -1,0 +1,15 @@
+# translate-ime：复制到 Rime 用户目录（tools\install-rime-ice.ps1 会一起复制），然后「重新部署」。
+patch:
+  # 方案列表：第一个是默认方案。
+  # 雾凇拼音（rime_ice，词库好得多，tools\install-rime-ice.ps1 安装）放第一；
+  # 朙月拼音·简化字留着备用（F4 / Ctrl+` 切换）。
+  schema_list:
+    - schema: rime_ice
+    - schema: luna_pinyin_simp
+  # Ctrl+Shift+6 切换翻译模式（SPEC 3.1），接在 Rime 自带的 Ctrl+Shift+1~5 后面。
+  # 不用 Ctrl+Alt：Alt 按住时 TSF 不把按键交给输入法（新版记事本实测），绑了也收不到。
+  # Shift+6 在小狼毫里上报成 asciicircum（^），所以两种写法都绑上，和默认的 1~5 一样。
+  # 所有 import_preset: default 的方案都会带上这个绑定。
+  "key_binder/bindings/+":
+    - { when: always, accept: Control+Shift+6, toggle: translate_mode }
+    - { when: always, accept: Control+Shift+asciicircum, toggle: translate_mode }
