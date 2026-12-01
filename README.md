@@ -18,7 +18,7 @@
 
 | 部分 | 位置 | 作用 |
 |---|---|---|
-| 输入法 | `weasel\`：小狼毫的 fork，`translate-ime` 分支，单独的仓库 | 服务端（`RimeWithWeasel`）的翻译缓冲区和「正式 / 口语 / 原文」菜单，TSF 前端（`WeaselTSF`）的自动刷新和密码框检测，以及改名 |
+| 输入法 | `weasel\`：小狼毫的 fork，单独的仓库 [translate-ime-weasel](https://github.com/opnxqhxubs-max/translate-ime-weasel)（`translate-ime` 分支） | 服务端（`RimeWithWeasel`）的翻译缓冲区和「正式 / 口语 / 原文」菜单，TSF 前端（`WeaselTSF`）的自动刷新和密码框检测，以及改名 |
 | TranslatorAgent | `agent\`（C# / .NET 10，托盘程序） | 本地翻译服务 `127.0.0.1:18765`、游戏输入小窗、聊天翻译叠加层 |
 | Rime 配置 | `rime-config\` | 翻译模式开关、快捷键、方案列表、外观、图标 |
 | 工具 | `tools\` | 构建、安装雾凇拼音、替换服务端 / DLL、改名脚本、自测 |
@@ -44,7 +44,7 @@
 
 1. 取输入法的源码（小狼毫 fork 的 `translate-ime` 分支）：
    ```powershell
-   git clone -b translate-ime https://github.com/<OWNER>/weasel.git weasel
+   git clone -b translate-ime https://github.com/opnxqhxubs-max/translate-ime-weasel.git weasel
    ```
 2. 构建。依赖和小狼毫一样（见 `weasel\INSTALL.md`）：MSVC v143 + ATL + MFC、Boost 1.84（`weasel\install_boost.bat`）、librime（`weasel\get-rime.ps1`）、NSIS。
    - Visual Studio 2022：直接用小狼毫自己的 `build.bat`，fork 的 GitHub Actions 就是这么构建的。
