@@ -9,8 +9,8 @@
 │ translateime.dll（TSF 前端，在每个程序进程里）         │
 │     │ 命名管道：按键同步请求 / 回复；翻译未到时定时刷新 │
 │     ▼                                                  │
-│ WeaselServer.exe（librime + 每个会话的翻译缓冲区）     │
-│     │ HTTP 127.0.0.1（后台工作线程，WinHTTP，不走代理）│
+│ TranslateIMEServer.exe（librime + 每个会话的翻译缓冲区）│
+│     │ HTTP 127.0.0.1（后台工作线程，WinHTTP + token）  │
 └─────┼──────────────────────────────────────────────────┘
       ▼
 TranslatorAgent.exe（C# / .NET 10 常驻托盘程序）
@@ -29,7 +29,7 @@ TranslatorAgent.exe（C# / .NET 10 常驻托盘程序）
 
 1. **翻译模式**（服务端 `RimeWithWeasel`，第 3 节）。
 2. **自动刷新和密码框**（IPC + TSF 前端，第 3.8 节）。
-3. **改名**（`tools/rebrand-weasel.ps1` 生成）：新的 TSF CLSID 和各个 GUID、注册表 `Software\TranslateIME`、管道和窗口类名、互斥量、系统目录里的 `translateime.dll`、日志目录、显示名「翻译输入法」、安装包；关掉 WinSparkle 自动更新（上游的更新源会把它「更新」回正版小狼毫）。改名后可以和正版小狼毫同时安装。合并上游新版本后重新运行一次这个脚本即可。
+3. **改名**（`tools/rebrand-weasel.ps1` 生成）：新的 TSF CLSID 和各个 GUID、注册表 `Software\TranslateIME`、服务端二进制 `TranslateIMEServer.exe`、管道和窗口类名、互斥量、系统目录里的 `translateime.dll`、日志目录、显示名「翻译输入法」、安装包；移除 WinSparkle 自动更新（上游的更新源会把它「更新」回正版小狼毫）。改名后可以和正版小狼毫同时安装、互不干扰。合并上游新版本后重新运行一次这个脚本即可。
 
 ## 3. 输入法模式
 
@@ -75,7 +75,7 @@ Rime 交出上屏文字时，如果翻译模式开着，**而且**上一次的�
 
 ## 4. TranslatorAgent
 
-- 单实例托盘程序。本地 HTTP 服务用 ASP.NET Core minimal API（Kestrel），**只监听 127.0.0.1**。
+- 单实例托盘程序。本地 HTTP 服务用 ASP.NET Core minimal API（Kestrel），**只监听 127.0.0.1**，强制校验 `Host` 头（防 DNS Rebinding）、拒绝浏览器跨源头（`Origin` / `Sec-Fetch-Site`），并要求携带每次启动随机生成的 `X-Translator-Token`（写入仅当前用户可读的 `%APPDATA%\TranslatorAgent\auth.token`）。
 - 模型接口是 OpenAI 兼容格式：`base_url`、`model` 可配置；key 从环境变量读（`api_key_env` 指定变量名），不写进文件；`extra_body` 原样合并进请求体（比如 DeepSeek 的 `{"thinking":{"type":"disabled"}}`、Ollama 的 `keep_alive`）。
 - 接口：
   - `POST /translate` `{text, target_lang?, app?, history?[]}` → `{formal, casual, back_formal, back_casual, target_lang, target_name, style, cached, elapsed_ms, error?, warning?}`。出错也返回 200，带 `error`。
@@ -104,10 +104,11 @@ Rime 交出上屏文字时，如果翻译模式开着，**而且**上一次的�
 
 ## 6. 安全和隐私
 - API key 只在用户环境变量里。
+- 本地 HTTP 服务仅监听 127.0.0.1，校验 `Host`/`Origin` 头并要求当前用户专属 `auth.token` 认证；`target_lang` 仅接受 `config.json` 中已配置的语言白名单；命名管道收紧至当前用户 SID 与 AppContainer 读写权限，并按客户端 PID 绑定会话归属。
 - 打的中文和 OCR 到的聊天会发给配置的模型服务；可以换成本地模型。
-- 密码框里暂停翻译（3.8）。
-- 安装目录不在 Program Files 时，用 `tools/secure-install-dir.ps1` 收紧成只有管理员可写：服务端没运行时，TSF 前端会在当前程序里（可能是管理员程序）执行安装目录下的 `start_service.bat`。
-- 日志默认只记长度和耗时。
+- 密码框里暂停翻译（3.8），切入密码框或中止组字时清空翻译缓冲区。
+- 安装目录不在 Program Files 时，用 `tools/secure-install-dir.ps1` 收紧成只有管理员可写（ACL 备份保存在仅管理员可写的 `%ProgramData%\TranslateIME`）；TSF 前端在管理员权限宿主进程中不会自动提权拉起服务端。
+- 日志默认只记长度和耗时（解析失败时也不会打印原文或译文片段）；游戏粘贴模式写入剪贴板时附加 Windows 剪贴板历史排除标记。
 
 ## 7. 开发工具
 - `tools/ime-selftest`：像 TSF 前端一样通过管道给服务端发按键（按下 + 松开、组合键、鼠标选择、刷新、密码框），打印回复里的上屏、preedit、候选和提示。服务端的翻译逻辑都可以不用键盘测。

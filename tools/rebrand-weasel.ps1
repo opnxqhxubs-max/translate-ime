@@ -159,30 +159,45 @@ Edit-File 'WeaselTSF\dllmain.cpp' @(
   (Rule '%TEMP%\\rime.weasel' '%TEMP%\\rime.translateime'))
 Edit-File 'WeaselTSF\WeaselTSF.cpp' @(
   (Rule 'L"Software\\Rime\\weasel"' 'L"Software\\TranslateIME"'),
-  (Rule 'WeaselDeployerExclusiveMutex' 'TranslateIMEDeployerExclusiveMutex'))
+  (Rule 'WeaselDeployerExclusiveMutex' 'TranslateIMEDeployerExclusiveMutex'),
+  (Rule 'L"WeaselServer.exe"' 'L"TranslateIMEServer.exe"'))
 Edit-File 'WeaselTSF\LanguageBar.cpp' @(
   (Rule 'L"Software\\WOW6432Node\\Rime\\Weasel"' 'L"Software\\WOW6432Node\\TranslateIME"'),
   $regKey,
   (Rule '%AppData%\\Rime"' '%AppData%\\TranslateIME"'),
   (Rule 'L"WeaselTSF Button"' 'L"TranslateIME Button"'))
+Edit-File 'WeaselTSF\Register.cpp' @(
+  (Rule '"\\..\\weasel.dll"' '"\\..\\translateime.dll"'))
 Edit-File 'WeaselTSF\DisplayAttributeInfo.cpp' @(
   (Rule 'L"Weasel Display Attribute Input"' 'L"TranslateIME Display Attribute Input"'))
 Edit-File 'WeaselTSF\Globals.cpp' ($clsid + $profile + $langbar + $dispatr)
 Edit-File 'WeaselSetup\imesetup.cpp' ($clsid + $profile + @(
   $regKey,
   (Rule 'L"\\weasel" + ext' 'L"\\translateime" + ext'),
-  (Rule 'L"\\weasel.dll"' 'L"\\translateime.dll"')))
+  (Rule 'L"\\weasel.dll"' 'L"\\translateime.dll"'),
+  (Rule 'LocalDumps\\WeaselServer.exe' 'LocalDumps\\TranslateIMEServer.exe'),
+  (Rule 'L"WeaselServer.exe"' 'L"TranslateIMEServer.exe"')))
 Edit-File 'WeaselSetup\WeaselSetup.cpp' @(
   $regKey,
-  (Rule 'L"Software\\Rime\\weasel' 'L"Software\\TranslateIME'))
+  (Rule 'L"Software\\Rime\\weasel' 'L"Software\\TranslateIME'),
+  (Rule 'L"\\WeaselServer.exe"' 'L"\\TranslateIMEServer.exe"'))
+Edit-File 'WeaselSetup\WeaselLanguageProfile.ps1' @(
+  (Rule "'weasel.ime'" "'translateime.ime'"))
 Edit-File 'WeaselIPCServer\WeaselServerImpl.cpp' @(
   (Rule 'L"(WEASEL)Furandōru-Sukāretto-"' 'L"(TranslateIME)Server-"'))
+Edit-File 'WeaselServer\WeaselServer.vcxproj' @(
+  (Rule '<RootNamespace>WeaselServer</RootNamespace>(?!\r?\n\s*<TargetName>)' "<RootNamespace>WeaselServer</RootNamespace>`n    <TargetName>TranslateIMEServer</TargetName>" -Regex -Done '<TargetName>TranslateIMEServer</TargetName>'),
+  (Rule '$(ProjectName).exe' 'TranslateIMEServer.exe'))
+Edit-File 'WeaselServer\WeaselServer.cpp' @(
+  (Rule '\r?\n#include <winsparkle\.h>' '' -Regex -Done 'TranslateIMEServer.exe'),
+  (Rule 'WeaselServer.exe' 'TranslateIMEServer.exe'))
 Edit-File 'WeaselServer\WeaselServerApp.cpp' @(
   (Rule '(?s)  // win_sparkle_set_appcast_url\(.*?win_sparkle_init\(\);' (
       "  // translate-ime: no WinSparkle auto-update; the upstream feed would offer`n" +
       "  // Weasel itself as an `"update`".") -Regex -Done 'translate-ime: no WinSparkle'),
   (Rule '\r?\n  win_sparkle_cleanup\(\);' '' -Regex -Done 'translate-ime: no WinSparkle'))
 Edit-File 'WeaselServer\WeaselServerApp.h' @(
+  (Rule '\r?\n#include <winsparkle\.h>' '' -Regex -Done 'translate-ime: no auto-update'),
   (Rule '(?s)static bool check_update\(\) \{.*?win_sparkle_check_update_with_ui\(\);\s*return true;\s*\}' (
       "static bool check_update() {`n" +
       "    // translate-ime: no auto-update; new versions are on the project page.`n" +
@@ -190,12 +205,38 @@ Edit-File 'WeaselServer\WeaselServerApp.h' @(
       "                get_weasel_ime_name().c_str(), MB_ICONINFORMATION | MB_OK);`n" +
       "    return true;`n" +
       "  }") -Regex -Done 'translate-ime: no auto-update'))
+Edit-File 'WeaselServer\xmake.lua' @(
+  (Rule 'set_kind\("binary"\)(?!\r?\n\s*set_basename\()' "set_kind(`"binary`")`n  set_basename(`"TranslateIMEServer`")" -Regex -Done 'set_basename("TranslateIMEServer")'),
+  (Rule '"WeaselServer.exe"' '"TranslateIMEServer.exe"'),
+  (Rule '"WeaselServer.pdb"' '"TranslateIMEServer.pdb"'))
+Edit-File 'build.bat' @(
+  (Rule 'rem quit WeaselServer.exe before building' 'rem quit TranslateIMEServer.exe before building'),
+  (Rule 'output\weaselserver.exe' 'output\TranslateIMEServer.exe'))
+Edit-File 'xbuild.bat' @(
+  (Rule 'rem quit WeaselServer.exe before building' 'rem quit TranslateIMEServer.exe before building'),
+  (Rule 'output\weaselserver.exe' 'output\TranslateIMEServer.exe'))
+Edit-File 'get-rime.ps1' @(
+  (Rule 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel' 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME'),
+  (Rule 'HKLM:\SOFTWARE\Rime\Weasel' 'HKLM:\SOFTWARE\TranslateIME'),
+  (Rule '"WeaselServer.exe"' '"TranslateIMEServer.exe"'),
+  (Rule '"WeaselServer"' '"TranslateIMEServer"'))
+Edit-File 'output\start_service.bat' @(
+  (Rule 'WeaselServer.exe' 'TranslateIMEServer.exe'))
+Edit-File 'output\stop_service.bat' @(
+  (Rule 'weaselserver.exe' 'TranslateIMEServer.exe'))
+Edit-File 'output\install.bat' @(
+  (Rule '/v WeaselServer ' '/v TranslateIMEServer '),
+  (Rule 'WeaselServer.exe' 'TranslateIMEServer.exe'))
+Edit-File 'output\uninstall.bat' @(
+  (Rule '/v WeaselServer ' '/v TranslateIMEServer '))
 
 # 上游的测试脚本里写死了 TIP（语言:CLSID+配置 GUID）和注册表路径
 Edit-File 'test\TestWeaselUpgrade.ps1' @(
   $clsid[0], $profile[0],
   (Rule 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel' 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME'))
-Edit-File 'test\TestWeaselLanguageProfile.ps1' @($clsid[0], $profile[0])
+Edit-File 'test\TestWeaselLanguageProfile.ps1' @(
+  $clsid[0], $profile[0],
+  (Rule "'weasel.ime'" "'translateime.ime'"))
 
 foreach ($rc in 'WeaselDeployer\WeaselDeployer.rc', 'WeaselServer\WeaselServer.rc', 'WeaselSetup\WeaselSetup.rc', 'WeaselTSF\WeaselTSF.rc') { Edit-Rc $rc }
 
@@ -217,9 +258,9 @@ Edit-File 'output\install.nsi' @(
   (Rule 'Name "小狼毫 ${WEASEL_VERSION}"' 'Name "翻译输入法 ${WEASEL_VERSION}"'),
   (Rule 'archives\weasel-${PRODUCT_VERSION}-installer.exe' 'archives\translate-ime-${PRODUCT_VERSION}-installer.exe'),
   (Rule '"ProductName" "小狼毫"' '"ProductName" "翻译输入法"'),
+  (Rule '"CompanyName" "式恕堂"' '"CompanyName" "translate-ime"'),
   (Rule '"FileDescription" "小狼毫輸入法"' '"FileDescription" "翻译输入法"'),
   (Rule '"LegalCopyright" "Copyleft RIME Developers"' '"LegalCopyright" "Copyleft RIME Developers, translate-ime contributors"'),
-  (Rule 'Software\Rime\Weasel\Updates' 'Software\TranslateIME\Updates'),
   (Rule '"Software\Rime\Weasel"' '"Software\TranslateIME"'),
   (Rule 'SOFTWARE\Rime\Weasel' 'SOFTWARE\TranslateIME'),
   (Rule '(?m)DeleteRegKey HKLM SOFTWARE\\Rime(?=[ \t]*\r?$)' 'DeleteRegKey HKLM SOFTWARE\TranslateIME' -Regex),
@@ -229,7 +270,21 @@ Edit-File 'output\install.nsi' @(
   (Rule '$TEMP\weasel-backup' '$TEMP\translateime-backup'),
   (Rule '!define WEASEL_ROOT $INSTDIR\weasel-${WEASEL_VERSION}' '!define WEASEL_ROOT $INSTDIR\translate-ime-${WEASEL_VERSION}'),
   (Rule '"Publisher" "式恕堂"' '"Publisher" "translate-ime"'),
-  (Rule 'Section "Weasel"' 'Section "TranslateIME"'))
+  (Rule '"URLInfoAbout" "https://rime.im/"' '"URLInfoAbout" "https://github.com/opnxqhxubs-max/translate-ime"'),
+  (Rule '"HelpLink" "https://rime.im/docs/"' '"HelpLink" "https://github.com/opnxqhxubs-max/translate-ime"'),
+  (Rule 'Section "Weasel"' 'Section "TranslateIME"'),
+  (Rule '\r?\n\s*File "(?:Win32\\)?WinSparkle\.dll"' '' -Regex -Done 'File "TranslateIMEServer.exe"'),
+  (Rule '(?s)\r?\n  ; option CheckForUpdates.*?end:' "`n  ; translate-ime: WinSparkle auto-update is disabled; no update prompt." -Regex -Done 'WinSparkle auto-update is disabled'),
+  (Rule '\r?\n  CreateShortCut "\$SMPROGRAMS\\\$\(DISPLAYNAME\)\\\$\(LNKFORUPDATER\)\.lnk"[^\r\n]*' '' -Regex -Done 'WinSparkle auto-update is disabled'),
+  (Rule 'File "WeaselServer.exe"' 'File "TranslateIMEServer.exe"'),
+  (Rule 'File "Win32\WeaselServer.exe"' 'File "Win32\TranslateIMEServer.exe"'),
+  (Rule '"DisplayIcon" ''"$INSTDIR\WeaselServer.exe"''' '"DisplayIcon" ''"$INSTDIR\TranslateIMEServer.exe"'''),
+  (Rule 'CurrentVersion\Run" "TranslateIMEServer" "$INSTDIR\WeaselServer.exe"' 'CurrentVersion\Run" "TranslateIMEServer" "$INSTDIR\TranslateIMEServer.exe"'),
+  (Rule 'Exec "$INSTDIR\WeaselServer.exe"' 'Exec "$INSTDIR\TranslateIMEServer.exe"'),
+  (Rule '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSERVER).lnk" "$INSTDIR\WeaselServer.exe" "" "$INSTDIR\WeaselServer.exe"' '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSERVER).lnk" "$INSTDIR\TranslateIMEServer.exe" "" "$INSTDIR\TranslateIMEServer.exe"'),
+  (Rule '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\WeaselServer.exe"' '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\TranslateIMEServer.exe"'),
+  (Rule '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\WeaselServer.exe"' '"$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\TranslateIMEServer.exe"'),
+  (Rule '(?m)^  ExecWait ''"(\$INSTDIR)\\WeaselServer\.exe" /quit''' '  ExecWait ''"$INSTDIR\TranslateIMEServer.exe" /quit''' -Regex -Done 'ExecWait ''"$INSTDIR\TranslateIMEServer.exe" /quit'''))
 
 if ($script:failures.Count) {
   Write-Host ''

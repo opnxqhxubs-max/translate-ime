@@ -102,6 +102,10 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DeleteObject(IntPtr hObject);
 
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyIcon(IntPtr hIcon);
+
     public const uint ULW_ALPHA = 2;
     public const byte AC_SRC_OVER = 0, AC_SRC_ALPHA = 1;
 
@@ -151,6 +155,8 @@ internal static class WindowInfo
     private static readonly uint UipiProbeMessage = Native.RegisterWindowMessageW("TranslatorAgent.UipiProbe");
     private static readonly Dictionary<uint, string> NameCache = new();
     private static readonly object CacheLock = new();
+    private static long _cacheTimestampMs;
+    private const long CacheTtlMs = 3000;
 
     /// <summary>
     /// Lower-case exe name ("game.exe") of the process owning the window, or null. Looks the pid up in the
@@ -163,8 +169,11 @@ internal static class WindowInfo
         if (pid == 0) return null;
         lock (CacheLock)
         {
-            if (NameCache.TryGetValue(pid, out var cached)) return cached;
-            NameCache.Clear(); // pids get reused; rebuild from a fresh snapshot
+            var now = Environment.TickCount64;
+            if (now - _cacheTimestampMs < CacheTtlMs && NameCache.TryGetValue(pid, out var cached))
+                return cached;
+            NameCache.Clear(); // pids get reused; refresh snapshot periodically and on miss
+            _cacheTimestampMs = now;
             foreach (var p in Process.GetProcesses())
             {
                 using (p)

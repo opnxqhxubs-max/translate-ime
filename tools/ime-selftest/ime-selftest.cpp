@@ -1,4 +1,4 @@
-// translate-ime: drive the running WeaselServer over its pipe, like the TSF
+// translate-ime: drive the running TranslateIMEServer over its pipe, like the TSF
 // DLL does, and print the replies. Used to self-test M3 without a keyboard.
 //
 // usage: ime-selftest.exe step...
@@ -152,7 +152,7 @@ void Chord(weasel::Client& client, const std::wstring& spec) {
 int wmain(int argc, wchar_t* argv[]) {
   weasel::Client client;
   if (!client.Connect()) {
-    Print(L"cannot connect to WeaselServer\n");
+    Print(L"cannot connect to TranslateIMEServer\n");
     return 2;
   }
   client.StartSession();

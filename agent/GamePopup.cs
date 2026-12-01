@@ -127,7 +127,7 @@ internal sealed class GamePopup : Form
             : "";
         if (_persistentWarning.Length > 0) Log.Warn($"game popup: {_app} 被 UIPI 拦截（游戏是管理员权限）");
 
-        _cts?.Cancel();
+        CancelTranslation();
         _result = null;
         _resultText = null;
         _pending = null;
@@ -150,10 +150,20 @@ internal sealed class GamePopup : Form
 
     private void Close(bool restoreFocus)
     {
-        _cts?.Cancel();
+        CancelTranslation();
         _debounce.Stop();
         HideBox();
         if (restoreFocus && Native.IsWindow(_target)) Native.SetForegroundWindow(_target);
+    }
+
+    private void CancelTranslation()
+    {
+        var old = _cts;
+        _cts = null;
+        if (old == null) return;
+        try { old.Cancel(); }
+        catch (ObjectDisposedException) { }
+        old.Dispose();
     }
 
     private void HideBox()
@@ -237,7 +247,7 @@ internal sealed class GamePopup : Form
         var text = _input.Text.Trim();
         if (text.Length == 0)
         {
-            _cts?.Cancel();
+            CancelTranslation();
             _result = null;
             _resultText = null;
             _pendingText = null;
@@ -252,7 +262,7 @@ internal sealed class GamePopup : Form
     private Task<TranslateResponse> StartTranslate(string text)
     {
         if (_pending != null && _pendingText == text && !_pending.IsFaulted && !_pending.IsCanceled) return _pending;
-        _cts?.Cancel();
+        CancelTranslation();
         _cts = new CancellationTokenSource();
         _pendingText = text;
         _pending = _host.TranslateAsync(text, _app, null, HistoryFor(_app), _cts.Token);
@@ -329,6 +339,8 @@ internal sealed class GamePopup : Form
             if (toSend.Length == 0) return;
             _host.RememberStyle(_app, _selected == 0 ? "formal" : "casual");
         }
+        toSend = InputSender.SanitizeSingleLine(toSend);
+        if (toSend.Length == 0) return;
         await SendToGameAsync(toSend, remember: !sendOriginal);
     }
 
@@ -356,7 +368,7 @@ internal sealed class GamePopup : Form
             }
             if (Native.GetForegroundWindow() != target)
             {
-                Clipboard.SetText(text);
+                InputSender.SetClipboardText(text, excludeFromHistory: false);
                 Log.Warn($"game send: 没能切回 {app}，已复制到剪贴板");
                 _notify("没能切回游戏窗口", "要发送的内容已经复制到剪贴板，可以手动粘贴。", ToolTipIcon.Warning);
                 return;

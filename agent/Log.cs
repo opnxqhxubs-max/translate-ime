@@ -21,7 +21,8 @@ public static class Log
                 var fi = new FileInfo(path);
                 if (fi.Exists && fi.Length > MaxBytes)
                     File.Move(path, path + ".1", overwrite: true);
-                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {level} {msg}\n", Encoding.UTF8);
+                var safeMsg = msg.Replace("\r", "\\r").Replace("\n", "\\n");
+                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {level} {safeMsg}\n", Encoding.UTF8);
             }
         }
         catch

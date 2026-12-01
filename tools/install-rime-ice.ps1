@@ -18,9 +18,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\third_party\rime-ice' | Resolve-Path | Select-Object -ExpandProperty Path
 $config = Join-Path $PSScriptRoot '..\rime-config' | Resolve-Path | Select-Object -ExpandProperty Path
 if (-not $UserDir) {
-  foreach ($key in 'HKCU:\Software\TranslateIME', 'HKCU:\Software\Rime\Weasel') {  # 后者是改名前的安装
-    if (-not $UserDir) { $UserDir = (Get-ItemProperty $key -ErrorAction SilentlyContinue).RimeUserDir }
-  }
+  $UserDir = (Get-ItemProperty 'HKCU:\Software\TranslateIME' -ErrorAction SilentlyContinue).RimeUserDir
   if (-not $UserDir) { $UserDir = Join-Path $env:APPDATA 'TranslateIME' }
 }
 if (-not (Test-Path $UserDir)) { throw "Rime 用户目录不存在：$UserDir" }
@@ -56,7 +54,8 @@ Write-Host '已复制 translate-ime 的定制和图标'
 # 3. 重新部署
 if (-not $NoDeploy) {
   $root = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME' -ErrorAction SilentlyContinue).WeaselRoot
-  if (-not $root) { $root = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel').WeaselRoot }
+  if (-not $root) { $root = (Get-ItemProperty 'HKLM:\SOFTWARE\TranslateIME' -ErrorAction SilentlyContinue).WeaselRoot }
+  if (-not $root) { throw '没找到翻译输入法的安装目录（HKLM\SOFTWARE\TranslateIME 里没有 WeaselRoot）。' }
   Write-Host '正在重新部署（第一次要编译词库，稍等）…'
   $p = Start-Process (Join-Path $root 'WeaselDeployer.exe') -ArgumentList '/deploy' -PassThru
   if (-not $p.WaitForExit(600000)) { throw '部署 10 分钟还没结束' }

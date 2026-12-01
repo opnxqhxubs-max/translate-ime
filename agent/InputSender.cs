@@ -48,11 +48,34 @@ internal static class InputSender
         Send(list);
     }
 
-    /// <summary>Clipboard backup → set text → Ctrl+V → restore after 300ms.</summary>
+    /// <summary>Strips newlines and control characters so game chat never splits or triggers unintended commands.</summary>
+    public static string SanitizeSingleLine(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var sb = new System.Text.StringBuilder(text.Length);
+        var prevSpace = false;
+        foreach (var ch in text)
+        {
+            if (ch is '\r' or '\n' or '\t' || char.IsControl(ch))
+            {
+                if (!prevSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+                continue;
+            }
+            sb.Append(ch);
+            prevSpace = ch == ' ';
+        }
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>Clipboard backup → set text (excluded from Windows Clipboard History) → Ctrl+V → restore after 300ms.</summary>
     public static async Task PasteAsync(string text)
     {
         var backup = BackupClipboard();
-        Clipboard.SetText(text);
+        SetClipboardText(text, excludeFromHistory: true);
         var list = new List<Native.INPUT>(4);
         AddScan(list, ScanLeftCtrl, up: false);
         AddScan(list, ScanV, up: false);
@@ -62,13 +85,27 @@ internal static class InputSender
         await Task.Delay(300);
         try
         {
-            if (backup != null) Clipboard.SetDataObject(backup, copy: true);
+            if (backup != null) Clipboard.SetDataObject(backup, copy: true, retryTimes: 5, retryDelay: 30);
             else Clipboard.Clear();
         }
         catch (Exception ex)
         {
             Log.Warn($"恢复剪贴板失败：{ex.Message}");
         }
+    }
+
+    public static void SetClipboardText(string text, bool excludeFromHistory)
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.UnicodeText, true, text);
+        if (excludeFromHistory)
+        {
+            // Standard Windows Clipboard History / Cloud Clipboard exclusion markers (4-byte DWORD 0).
+            data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(BitConverter.GetBytes(0)));
+            data.SetData("CanIncludeInClipboardHistory", new MemoryStream(BitConverter.GetBytes(0)));
+            data.SetData("CanUploadToCloudClipboard", new MemoryStream(BitConverter.GetBytes(0)));
+        }
+        Clipboard.SetDataObject(data, copy: true, retryTimes: 5, retryDelay: 30);
     }
 
     private static DataObject? BackupClipboard()

@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TranslatorAgent.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Defaults\config.json" LogicalName="default-config.json" />
     <EmbeddedResource Include="Defaults\prompt.md" LogicalName="default-prompt.md" />
     <EmbeddedResource Include="Defaults\back_prompt.md" LogicalName="default-back-prompt.md" />

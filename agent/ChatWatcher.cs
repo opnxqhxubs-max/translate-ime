@@ -28,7 +28,7 @@ internal sealed partial class ChatWatcher : IDisposable
     private readonly ChatOverlay _overlay;
     private readonly Func<bool> _popupOpen;
     private readonly CancellationTokenSource _stop = new();
-    private readonly Dictionary<string, OcrEngine?> _engines = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, OcrEngine> _engines = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _prevRawKeys = new();             // keys of the previous OCR frame (stability check)
     private bool _hasUnconfirmed;                          // last frame had lines waiting for a second sighting
     private readonly Queue<List<string>> _recentFrames = new(); // confirmed keys of the last few frames
@@ -36,6 +36,8 @@ internal sealed partial class ChatWatcher : IDisposable
     private List<string> _lastLines = new();              // last OCR result (reused while the screen is unchanged)
     private readonly List<string> _queue = new();         // lines waiting for translation
     private readonly object _queueLock = new();
+    private CancellationTokenSource? _batchCts;
+    private long _generation;
     private bool _translating;
     private IntPtr _lastWindow;
     private string? _lastApp;
@@ -48,26 +50,61 @@ internal sealed partial class ChatWatcher : IDisposable
         _host = host;
         _overlay = overlay;
         _popupOpen = popupOpen;
+        _host.Reloaded += OnConfigReloaded;
         _ = Task.Run(LoopAsync);
     }
 
-    public void Dispose() => _stop.Cancel();
+    private void OnConfigReloaded()
+    {
+        lock (_queueLock)
+        {
+            _engines.Clear();
+            _lastOcrError = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _host.Reloaded -= OnConfigReloaded;
+        CancellationTokenSource? batchCts;
+        lock (_queueLock)
+        {
+            _generation++;
+            batchCts = _batchCts;
+            _batchCts = null;
+        }
+        if (batchCts != null)
+        {
+            try { batchCts.Cancel(); } catch (ObjectDisposedException) { }
+            batchCts.Dispose();
+        }
+        _stop.Cancel();
+    }
 
     /// <summary>Forget everything seen so far (after enabling or re-selecting the region).</summary>
     public void Reset()
     {
+        CancellationTokenSource? batchCts;
         lock (_queueLock)
         {
+            _generation++;
             _queue.Clear();
             _prevRawKeys = new();
             _hasUnconfirmed = false;
             _recentFrames.Clear();
             _shownLong.Clear();
+            _lastLines = new();
+            _lastHash = 0;
+            _blackWarned = false;
+            _lastOcrError = null;
+            batchCts = _batchCts;
+            _batchCts = null;
         }
-        _lastLines = new();
-        _lastHash = 0;
-        _blackWarned = false;
-        _lastOcrError = null;
+        if (batchCts != null)
+        {
+            try { batchCts.Cancel(); } catch (ObjectDisposedException) { }
+            batchCts.Dispose();
+        }
     }
 
     private async Task LoopAsync()
@@ -95,13 +132,20 @@ internal sealed partial class ChatWatcher : IDisposable
 
         var fg = Native.GetForegroundWindow();
         if (fg == IntPtr.Zero || WindowInfo.IsOwnWindow(fg)) return;
-        if (fg != _lastWindow)
+        string? app;
+        long gen;
+        lock (_queueLock)
         {
-            _lastWindow = fg;
-            _lastApp = WindowInfo.ExeName(fg);
-            _lastHash = 0;
+            gen = _generation;
+            if (fg != _lastWindow)
+            {
+                _lastWindow = fg;
+                _lastApp = WindowInfo.ExeName(fg);
+                _lastHash = 0;
+            }
+            app = _lastApp;
         }
-        var region = _lastApp == null ? null : _host.State.GetChatRegion(_lastApp);
+        var region = app == null ? null : _host.State.GetChatRegion(app);
         if (region == null || Native.IsIconic(fg))
         {
             Ui(() => _overlay.HideForGame());
@@ -116,38 +160,59 @@ internal sealed partial class ChatWatcher : IDisposable
         var (hash, black) = Fingerprint(shot);
         if (black)
         {
-            if (!_blackWarned)
+            bool warn;
+            lock (_queueLock)
             {
+                warn = !_blackWarned;
                 _blackWarned = true;
-                Log.Warn($"聊天区域截图是黑的 app={_lastApp}");
+            }
+            if (warn)
+            {
+                Log.Warn($"聊天区域截图是黑的 app={app}");
                 Ui(() => _overlay.ShowStatus("截到的是黑屏：游戏可能是独占全屏，请改成无边框窗口模式。", isError: true, seconds: 8));
             }
             return;
         }
         List<string> lines;
-        if (hash == _lastHash)
+        bool reuseLast;
+        lock (_queueLock)
         {
-            // Screen unchanged: reuse the last OCR result. Still run the pick so lines waiting for their
-            // second sighting get confirmed even when the chat stops moving.
-            if (!_hasUnconfirmed) return;
-            lines = _lastLines;
+            if (gen != _generation) return;
+            reuseLast = hash == _lastHash;
+            if (reuseLast)
+            {
+                if (!_hasUnconfirmed) return;
+                lines = new List<string>(_lastLines);
+            }
+            else
+            {
+                _lastHash = hash;
+                lines = [];
+            }
         }
-        else
+        if (!reuseLast)
         {
-            _lastHash = hash;
-            var engine = EngineFor(_host.Settings.OcrLanguageFor(_lastApp!));
+            var engine = EngineFor(_host.Settings.OcrLanguageFor(app!));
             if (engine == null) return;
             lines = await RecognizeAsync(engine, shot, _host.Settings.Config.Chat.OcrScale);
-            _lastLines = lines;
+            lock (_queueLock)
+            {
+                if (gen != _generation) return;
+                _lastLines = lines;
+            }
             if (_host.Settings.Config.Chat.Debug)
             {
                 try { shot.Save(Path.Combine(Paths.Dir, "chat-capture.png"), ImageFormat.Png); } catch { /* best effort */ }
                 Log.Info($"chat ocr rect={rect} lines={lines.Count}: " + string.Join(" | ", lines.Select(l => $"\"{l}\"")));
             }
         }
-        var fresh = PickNewLines(lines);
+        var fresh = PickNewLines(lines, gen);
         if (fresh.Count == 0) return;
-        lock (_queueLock) _queue.AddRange(fresh);
+        lock (_queueLock)
+        {
+            if (gen != _generation) return;
+            _queue.AddRange(fresh);
+        }
         _ = PumpAsync();
     }
 
@@ -192,7 +257,10 @@ internal sealed partial class ChatWatcher : IDisposable
 
     private OcrEngine? EngineFor(string tag)
     {
-        if (_engines.TryGetValue(tag, out var cached)) return cached;
+        lock (_queueLock)
+        {
+            if (_engines.TryGetValue(tag, out var cached)) return cached;
+        }
         OcrEngine? engine = null;
         try
         {
@@ -202,19 +270,25 @@ internal sealed partial class ChatWatcher : IDisposable
         {
             Log.Warn($"创建 OCR 引擎 {tag} 失败：{ex.Message}");
         }
-        _engines[tag] = engine;
-        if (engine == null)
+        if (engine != null)
         {
-            var installed = string.Join(", ", OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag));
-            var msg = $"没有安装 {tag} 的 OCR 语言包（已安装：{installed}）。可以在 config.json 的 chat.ocr_language 里改，或者安装对应语言。";
-            if (msg != _lastOcrError)
-            {
-                _lastOcrError = msg;
-                Log.Warn(msg);
-                Ui(() => _overlay.ShowStatus(msg, isError: true, seconds: 10));
-            }
+            lock (_queueLock) _engines[tag] = engine;
+            return engine;
         }
-        return engine;
+        var installed = string.Join(", ", OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag));
+        var msg = $"没有安装 {tag} 的 OCR 语言包（已安装：{installed}）。可以在 config.json 的 chat.ocr_language 里改，或者安装对应语言。";
+        bool shouldNotify;
+        lock (_queueLock)
+        {
+            shouldNotify = msg != _lastOcrError;
+            _lastOcrError = msg;
+        }
+        if (shouldNotify)
+        {
+            Log.Warn(msg);
+            Ui(() => _overlay.ShowStatus(msg, isError: true, seconds: 10));
+        }
+        return null;
     }
 
     private static async Task<List<string>> RecognizeAsync(OcrEngine engine, Bitmap shot, double scale)
@@ -272,15 +346,25 @@ internal sealed partial class ChatWatcher : IDisposable
                    .ToList();
     }
 
+    internal static Size ComputeUpscaleSize(Size src, double scale, int maxDim)
+    {
+        var maxSide = Math.Max(src.Width, src.Height);
+        var effectiveScale = maxSide > 0 && maxDim > 0 ? Math.Min(scale, (double)maxDim / maxSide) : scale;
+        effectiveScale = Math.Max(0.1, effectiveScale);
+        var w = Math.Clamp((int)Math.Round(src.Width * effectiveScale), 1, maxDim);
+        var h = Math.Clamp((int)Math.Round(src.Height * effectiveScale), 1, maxDim);
+        return new Size(w, h);
+    }
+
     private static Bitmap Upscale(Bitmap src, double scale)
     {
-        var w = (int)Math.Round(src.Width * scale);
-        var h = (int)Math.Round(src.Height * scale);
-        var dst = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        var maxDim = (int)Math.Min(int.MaxValue, OcrEngine.MaxImageDimension);
+        var sz = ComputeUpscaleSize(src.Size, scale, maxDim > 0 ? maxDim : 4096);
+        var dst = new Bitmap(sz.Width, sz.Height, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(dst);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.DrawImage(src, new Rectangle(0, 0, w, h));
+        g.DrawImage(src, new Rectangle(0, 0, sz.Width, sz.Height));
         return dst;
     }
 
@@ -304,13 +388,14 @@ internal sealed partial class ChatWatcher : IDisposable
     /// 3. A long line already shown in the last couple of minutes is not shown again (old chat that faded
     ///    out and comes back, scrolling back through history).
     /// </summary>
-    private List<string> PickNewLines(List<string> lines)
+    private List<string> PickNewLines(List<string> lines, long gen)
     {
         var fresh = new List<string>();
         var skipChinese = _host.Settings.Config.Chat.SkipChinese;
         var now = DateTime.Now;
         lock (_queueLock)
         {
+            if (gen != _generation) return fresh;
             var cur = lines.Select(l => (Line: l, Key: Normalize(l))).Where(x => x.Key.Length >= 2).ToList();
             var prevRaw = _prevRawKeys;
             _prevRawKeys = cur.Select(x => x.Key).ToList();
@@ -428,16 +513,27 @@ internal sealed partial class ChatWatcher : IDisposable
         while (true)
         {
             List<string> batch;
+            long gen;
+            string? app;
+            CancellationTokenSource batchCts;
             lock (_queueLock)
             {
-                if (_translating || _queue.Count == 0) return;
+                if (_translating || _queue.Count == 0 || !_host.State.ChatEnabled) return;
                 _translating = true;
+                gen = _generation;
+                app = _lastApp;
                 batch = _queue.Take(MaxBatch).ToList();
                 _queue.RemoveRange(0, batch.Count);
+                batchCts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                _batchCts = batchCts;
             }
             try
             {
-                await TranslateBatchAsync(batch);
+                await TranslateBatchAsync(batch, gen, app, batchCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // reset or shutdown cancelled the in-flight batch
             }
             catch (Exception ex)
             {
@@ -445,27 +541,41 @@ internal sealed partial class ChatWatcher : IDisposable
             }
             finally
             {
-                lock (_queueLock) _translating = false;
+                bool shouldDispose = false;
+                lock (_queueLock)
+                {
+                    if (ReferenceEquals(_batchCts, batchCts))
+                    {
+                        _batchCts = null;
+                        shouldDispose = true;
+                    }
+                    _translating = false;
+                }
+                if (shouldDispose) batchCts.Dispose();
             }
         }
     }
 
-    private async Task TranslateBatchAsync(List<string> batch)
+    private async Task TranslateBatchAsync(List<string> batch, long gen, string? app, CancellationToken ct)
     {
         var settings = _host.Settings;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var (lines, cached, error) = await _host.Translator.TranslateLinesAsync(batch, settings.Config.Chat.TargetName, _stop.Token);
+        var (lines, cached, error) = await _host.Translator.TranslateLinesAsync(batch, settings.Config.Chat.TargetName, ct);
+        lock (_queueLock)
+        {
+            if (gen != _generation || !_host.State.ChatEnabled) return;
+        }
         var what = AgentHost.ShouldLogText(settings)
             ? " " + string.Join(" | ", batch.Select((b, i) => $"\"{b}\" => \"{lines[i]}\""))
             : "";
         if (error != null)
         {
-            Log.Warn($"chat translate 失败 app={_lastApp} lines={batch.Count} {sw.ElapsedMilliseconds}ms error={error}{what}");
+            Log.Warn($"chat translate 失败 app={app} lines={batch.Count} {sw.ElapsedMilliseconds}ms error={error}{what}");
             Ui(() => _overlay.ShowStatus($"翻译失败：{error}", isError: true, seconds: 6));
         }
         else
         {
-            Log.Info($"chat translate app={_lastApp} lines={batch.Count} cached={cached} {sw.ElapsedMilliseconds}ms{what}");
+            Log.Info($"chat translate app={app} lines={batch.Count} cached={cached} {sw.ElapsedMilliseconds}ms{what}");
         }
         var shown = batch.Select((b, i) => (Original: b, Text: lines[i]))
                          .Where(x => !string.IsNullOrWhiteSpace(x.Text))

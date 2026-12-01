@@ -124,7 +124,9 @@ internal static class AutoStart
                 }
             }
             var path = TaskPath();
-            if (path != null && !string.Equals(path, Exe, StringComparison.OrdinalIgnoreCase))
+            // Only auto-repoint when the registered exe no longer exists (i.e. it was actually moved);
+            // running a temporary/debug build should not silently hijack an existing autostart entry.
+            if (path != null && !string.Equals(path, Exe, StringComparison.OrdinalIgnoreCase) && !File.Exists(path))
                 Set(true);
         }
         catch (Exception ex)
@@ -356,7 +358,16 @@ internal sealed class TrayContext : ApplicationContext
             using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("译", font, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
         }
-        return Icon.FromHandle(bmp.GetHicon());
+        var hIcon = bmp.GetHicon();
+        try
+        {
+            using var tmp = Icon.FromHandle(hIcon);
+            return (Icon)tmp.Clone();
+        }
+        finally
+        {
+            Native.DestroyIcon(hIcon);
+        }
     }
 
     private static GraphicsPath RoundedRect(Rectangle r, int radius)

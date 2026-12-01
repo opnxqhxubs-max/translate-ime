@@ -60,7 +60,8 @@ public sealed partial class Translator : IDisposable
     {
         var cfg = _settings.Config;
         var sw = Stopwatch.StartNew();
-        var key = string.Join('\u0001', text, lang.Code, cfg.Llm.Model, _settings.PromptHash, cfg.BackTranslation);
+        var historyKey = history.Count == 0 ? "" : string.Join('\u0002', history);
+        var key = string.Join('\u0001', text, lang.Code, cfg.Llm.Model, _settings.PromptHash, cfg.BackTranslation, historyKey);
         if (_cache.TryGet(key, out var hit))
             return new TranslateOutcome(hit, null, null, true, sw.ElapsedMilliseconds);
 
@@ -143,7 +144,10 @@ public sealed partial class Translator : IDisposable
             if (content == null) return (null, error);
             var parsed = ParseFields(content, fields, out parseError);
             if (parsed != null) return (parsed, null);
-            Log.Warn($"第 {attempt} 次解析失败：{parseError}；输出前 200 字：{Truncate(content, 200)}");
+            var sample = AgentHost.ShouldLogText(_settings)
+                ? $"；输出前 200 字：{Truncate(content, 200)}"
+                : $"；输出长度 {content.Length}";
+            Log.Warn($"第 {attempt} 次解析失败：{parseError}{sample}");
         }
         return (null, $"模型输出无法解析：{parseError}");
     }
@@ -180,7 +184,16 @@ public sealed partial class Translator : IDisposable
                 Log.Warn($"LLM 返回 HTTP {(int)resp.StatusCode}：{Truncate(raw, 500)}");
                 return (null, DescribeHttpError((int)resp.StatusCode, llm));
             }
-            return (ExtractContent(raw) ?? throw new FormatException(Truncate(raw, 300)), null);
+            var content = ExtractContent(raw);
+            if (content == null)
+            {
+                if (AgentHost.ShouldLogText(_settings))
+                    Log.Warn($"LLM 响应格式异常：{Truncate(raw, 300)}");
+                else
+                    Log.Warn($"LLM 响应格式异常（长度 {raw.Length}）");
+                throw new FormatException("响应缺少 choices[0].message.content");
+            }
+            return (content, null);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -193,6 +206,10 @@ public sealed partial class Translator : IDisposable
         catch (FormatException ex)
         {
             return (null, $"LLM 响应格式不对：{ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return (null, $"LLM 地址配置有误：{ex.Message}");
         }
         catch (MissingApiKeyException ex)
         {
@@ -226,7 +243,7 @@ public sealed partial class Translator : IDisposable
             ["lines"] = new JsonArray(missing.Select(i => (JsonNode)JsonValue.Create(lines[i])!).ToArray()),
         }.ToJsonString(Json.Relaxed);
         var props = new JsonObject { ["t"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } } };
-        var maxTokens = Math.Clamp(150 + 120 * missing.Count, cfg.Llm.MaxTokens, 4000);
+        var maxTokens = ComputeBatchMaxTokens(cfg.Llm.MaxTokens, missing.Count);
 
         string? error = null;
         for (var attempt = 1; attempt <= 2; attempt++)
@@ -236,7 +253,10 @@ public sealed partial class Translator : IDisposable
             var t = ParseLines(content, out error);
             if (t == null)
             {
-                Log.Warn($"聊天翻译第 {attempt} 次解析失败：{error}；输出前 200 字：{Truncate(content, 200)}");
+                var sample = AgentHost.ShouldLogText(_settings)
+                    ? $"；输出前 200 字：{Truncate(content, 200)}"
+                    : $"；输出长度 {content.Length}";
+                Log.Warn($"聊天翻译第 {attempt} 次解析失败：{error}{sample}");
                 continue;
             }
             if (t.Count != missing.Count)
@@ -255,36 +275,28 @@ public sealed partial class Translator : IDisposable
         return (result, cached, $"模型输出无法解析：{error}");
     }
 
+    internal static int ComputeBatchMaxTokens(int configuredMaxTokens, int missingCount)
+    {
+        const int cap = 4000;
+        var floor = Math.Clamp(configuredMaxTokens, 64, cap);
+        return Math.Clamp(150 + 120 * missingCount, floor, cap);
+    }
+
     private string LineKey(string line, string target) =>
         string.Join('\u0001', "in", line, target, _settings.Config.Llm.Model, _settings.IncomingPromptHash);
 
     internal static List<string>? ParseLines(string content, out string? error)
     {
-        error = null;
-        var s = ThinkBlock().Replace(content, "");
-        int a = s.IndexOf('{'), b = s.LastIndexOf('}');
-        if (a < 0 || b <= a)
+        using var doc = ParseJsonObject(content, out error);
+        if (doc == null) return null;
+        if (!doc.RootElement.TryGetProperty("t", out var arr) || arr.ValueKind != JsonValueKind.Array)
         {
-            error = "输出里没有 JSON 对象";
+            error = "缺少数组字段 t";
             return null;
         }
-        try
-        {
-            using var doc = JsonDocument.Parse(s[a..(b + 1)]);
-            if (!doc.RootElement.TryGetProperty("t", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            {
-                error = "缺少数组字段 t";
-                return null;
-            }
-            return arr.EnumerateArray()
-                      .Select(e => e.ValueKind == JsonValueKind.String ? e.GetString()?.Trim() ?? "" : "")
-                      .ToList();
-        }
-        catch (JsonException ex)
-        {
-            error = $"JSON 解析失败：{ex.Message}";
-            return null;
-        }
+        return arr.EnumerateArray()
+                  .Select(e => e.ValueKind == JsonValueKind.String ? e.GetString()?.Trim() ?? "" : "")
+                  .ToList();
     }
 
     private sealed class MissingApiKeyException(string message) : Exception(message);
@@ -373,14 +385,17 @@ public sealed partial class Translator : IDisposable
 
     // ---- parsing --------------------------------------------------------------------------------
 
-    [GeneratedRegex("<think>.*?</think>", RegexOptions.Singleline)]
+    [GeneratedRegex("<think>.*?</think>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex ThinkBlock();
 
-    /// <summary>Finds the JSON object in the model output (ignoring think blocks / code fences) and reads string fields.</summary>
-    internal static Dictionary<string, string>? ParseFields(string content, string[] fields, out string? error)
+    [GeneratedRegex("<think>.*$", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex UnclosedThinkBlock();
+
+    /// <summary>Extracts and parses the first valid JSON object after stripping think blocks.</summary>
+    private static JsonDocument? ParseJsonObject(string content, out string? error)
     {
         error = null;
-        var s = ThinkBlock().Replace(content, "");
+        var s = UnclosedThinkBlock().Replace(ThinkBlock().Replace(content, ""), "");
         int a = s.IndexOf('{'), b = s.LastIndexOf('}');
         if (a < 0 || b <= a)
         {
@@ -389,25 +404,64 @@ public sealed partial class Translator : IDisposable
         }
         try
         {
-            using var doc = JsonDocument.Parse(s[a..(b + 1)]);
-            var root = doc.RootElement;
-            var result = new Dictionary<string, string>();
-            foreach (var f in fields)
-                result[f] = root.TryGetProperty(f, out var v) && v.ValueKind == JsonValueKind.String
-                    ? v.GetString()?.Trim() ?? ""
-                    : "";
-            if (result.Values.All(v => v.Length == 0))
-            {
-                error = "所有字段都是空的";
-                return null;
-            }
-            return result;
+            return JsonDocument.Parse(s[a..(b + 1)]);
         }
-        catch (JsonException ex)
+        catch (JsonException firstEx)
         {
-            error = $"JSON 解析失败：{ex.Message}";
+            // Fallback: scan balanced top-level {...} blocks (handles prose containing stray braces).
+            var depth = 0;
+            var inString = false;
+            var escape = false;
+            var start = -1;
+            for (var i = 0; i < s.Length; i++)
+            {
+                var ch = s[i];
+                if (inString)
+                {
+                    if (escape) escape = false;
+                    else if (ch == '\\') escape = true;
+                    else if (ch == '"') inString = false;
+                    continue;
+                }
+                if (ch == '"') { inString = true; continue; }
+                if (ch == '{')
+                {
+                    if (depth == 0) start = i;
+                    depth++;
+                }
+                else if (ch == '}' && depth > 0)
+                {
+                    depth--;
+                    if (depth == 0 && start >= 0)
+                    {
+                        try { return JsonDocument.Parse(s[start..(i + 1)]); }
+                        catch (JsonException) { /* keep looking */ }
+                        start = -1;
+                    }
+                }
+            }
+            error = $"JSON 解析失败：{firstEx.Message}";
             return null;
         }
+    }
+
+    /// <summary>Finds the JSON object in the model output (ignoring think blocks / code fences) and reads string fields.</summary>
+    internal static Dictionary<string, string>? ParseFields(string content, string[] fields, out string? error)
+    {
+        using var doc = ParseJsonObject(content, out error);
+        if (doc == null) return null;
+        var root = doc.RootElement;
+        var result = new Dictionary<string, string>();
+        foreach (var f in fields)
+            result[f] = root.TryGetProperty(f, out var v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString()?.Trim() ?? ""
+                : "";
+        if (result.Values.All(v => v.Length == 0))
+        {
+            error = "所有字段都是空的";
+            return null;
+        }
+        return result;
     }
 
     internal static string Truncate(string s, int n) => s.Length <= n ? s : s[..n] + "…";

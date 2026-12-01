@@ -62,7 +62,7 @@
    tools\install-rime-ice.ps1
    ```
    更新词库：`git -C third_party\rime-ice pull`，然后再运行一次 `install-rime-ice.ps1`。朙月拼音·简化字留着备用，按 F4 或 Ctrl+` 切换。
-5. （装在 Program Files 以外时建议做）`tools\secure-install-dir.ps1`：把安装目录改成只有管理员能写（会弹 UAC，`-Restore` 还原）。装在 D:\ 这类目录时，默认继承的权限允许任何普通程序修改里面的文件；而服务端没在运行时，`start_service.bat` 可能会在以管理员身份运行的程序里被输入法执行。
+5. （装在 Program Files 以外时建议做）`tools\secure-install-dir.ps1`：把安装目录改成只有管理员能写（会弹 UAC，`-Restore` 还原）。装在 D:\ 这类目录时，默认继承的权限允许任何普通程序修改里面的文件；`WeaselSetup` / `WeaselDeployer` 往往以管理员身份运行，收紧目录权限可以防止文件被篡改。
 
 改了代码以后不用重装：
 - 只改了服务端：`tools\build-weasel.bat weasel`，然后 `tools\replace-server.ps1`。
@@ -110,6 +110,7 @@
 - `%APPDATA%\TranslatorAgent\config.json`：模型、语言列表、默认风格、按程序的设置、游戏和聊天翻译的选项。只由人来改，程序从不覆盖。改完在托盘菜单点「重新加载配置」。
 - `%APPDATA%\TranslatorAgent\prompt.md`、`back_prompt.md`、`incoming_prompt.md`：翻译、回译、聊天来信的提示词。
 - `%APPDATA%\TranslatorAgent\state.json`：程序自己写，记录每个程序的目标语言、上次选的风格、聊天区域。
+- `%APPDATA%\TranslatorAgent\auth.token`：TranslatorAgent 每次启动时生成的本机随机认证令牌（ACL 仅允许当前用户访问），供 `TranslateIMEServer.exe` 调用本地 HTTP 接口时校验。
 - 输入法这边的可选项，写在用户目录的 `weasel.custom.yaml` 里：
   ```yaml
   patch:
@@ -117,6 +118,7 @@
     translate/timeout_ms: 10000    # 等 agent 多久
     translate/debounce_ms: 250     # 停止打字多久后才发翻译请求
     translate/lang_cycle_key: Control+l
+    # translate/token_file: ...    # 便携模式下可指定 auth.token 路径（默认 %APPDATA%\TranslatorAgent\auth.token）
   ```
   不要用带 Alt 的组合键：Alt 按住时 TSF 不把按键交给输入法。
 
@@ -139,7 +141,6 @@
 - 拼音还没选字时按 Enter，Rime 会把拼音字母原样交出来，这些字母也会进翻译。
 - 缓冲区里不能移动光标（方向键无效），只能 Backspace 从末尾删。
 - 目标语言和风格按程序（exe）记，不区分同一个程序里的不同聊天窗口。
-- 和正版小狼毫同时安装时，两边的服务端进程都叫 `WeaselServer.exe`。
 - 安装包和 DLL 暂时没有代码签名，可能被杀毒软件或 SmartScreen 拦截。
 
 ## 排错

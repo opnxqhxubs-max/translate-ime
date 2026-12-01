@@ -1,24 +1,34 @@
 ﻿<#
   TranslatorAgent 命令行测试（M2 验收用）。先运行 TranslatorAgent.exe，再执行：
     powershell -ExecutionPolicy Bypass -File tools\test-agent.ps1
-  可选参数：-Port 18765 -Text "要翻译的中文" -Lang ja
+  可选参数：-Port 18765 -Text "要翻译的中文" -Lang ja -TokenFile <auth.token 路径>
 #>
 param(
     [int]$Port = 18765,
     [string]$Text = "",
-    [string]$Lang = ""
+    [string]$Lang = "",
+    [string]$Token = "",
+    [string]$TokenFile = (Join-Path $env:APPDATA 'TranslatorAgent\auth.token')
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $base = "http://127.0.0.1:$Port"
 $app = "agent-selftest.exe"   # 专用的测试程序名，切换语言只影响它
 
+if (-not $Token) {
+    if (-not (Test-Path -LiteralPath $TokenFile)) {
+        throw "找不到认证令牌文件：$TokenFile（先启动 TranslatorAgent，或用 -Token / -TokenFile 指定）"
+    }
+    $Token = (Get-Content -LiteralPath $TokenFile -Raw -Encoding UTF8).Trim()
+}
+$headers = @{ 'X-Translator-Token' = $Token }
+
 function Invoke-Agent([string]$Path, $Body) {
     $json = $Body | ConvertTo-Json -Compress -Depth 5
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $r = Invoke-RestMethod -Method Post -Uri "$base$Path" -Body $bytes `
+        $r = Invoke-RestMethod -Method Post -Uri "$base$Path" -Headers $headers -Body $bytes `
              -ContentType 'application/json; charset=utf-8' -TimeoutSec 120
         $code = 200
     } catch [System.Net.WebException] {
@@ -44,8 +54,19 @@ function Show-Translation($label, $x) {
     if ($r.back_casual) { Write-Host "            ↳ $($r.back_casual)" -ForegroundColor DarkGray }
 }
 
+# 0. 未携带令牌应返回 401
+$unauthCode = 0
+try {
+    Invoke-RestMethod "$base/health" -TimeoutSec 5 | Out-Null
+    $unauthCode = 200
+} catch [System.Net.WebException] {
+    if ($null -ne $_.Exception.Response) { $unauthCode = [int]$_.Exception.Response.StatusCode }
+}
+if ($unauthCode -ne 401) { throw "安全检查失败：无令牌访问 /health 应返回 401，实际返回 $unauthCode" }
+Write-Host "auth: 无令牌访问已正确拦截 (HTTP 401)" -ForegroundColor Green
+
 # 1. health
-$h = Invoke-RestMethod "$base/health" -TimeoutSec 5
+$h = Invoke-RestMethod "$base/health" -Headers $headers -TimeoutSec 5
 Write-Host "health: ok=$($h.ok) version=$($h.version) model=$($h.model) base_url=$($h.base_url)" -ForegroundColor Green
 
 # 只翻译一句

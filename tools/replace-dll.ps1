@@ -1,5 +1,5 @@
 ﻿<#
-translate-ime：把新编译的 TSF DLL 换进系统（M4 起会改 DLL）。
+translate-ime：把新编译的 TSF DLL 换进系统。
 
   注册表里登记的是 C:\Windows\System32\translateime.dll（64 位）和 C:\Windows\SysWOW64\translateime.dll（32 位），
   是安装包从安装目录的 weaselx64.dll / weasel.dll 复制过去的。路径不变，所以不用重新注册。
@@ -11,16 +11,18 @@ translate-ime：把新编译的 TSF DLL 换进系统（M4 起会改 DLL）。
     .\replace-dll.ps1 -Restore   换回第一次替换前备份的原版（安装目录里的 *.orig）
   需要管理员权限，不是管理员时会自己弹 UAC。
 #>
-param([switch]$Restore, [switch]$Elevated)
+param([switch]$Restore, [switch]$Elevated, [string]$LogName)
 
 $ErrorActionPreference = 'Stop'
-$log = Join-Path $env:TEMP 'translate-ime-replace-dll.log'
+$adminDir = Join-Path $env:ProgramData 'TranslateIME'
+$logDir = Join-Path $adminDir 'logs'
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
-  Remove-Item $log -ErrorAction SilentlyContinue
-  $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated')
+  $name = 'replace-dll-' + [guid]::NewGuid().ToString('N') + '.log'
+  $logPath = Join-Path $logDir $name
+  $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated', '-LogName', $name)
   if ($Restore) { $argList += '-Restore' }
   try {
     $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -PassThru -WindowStyle Hidden
@@ -29,17 +31,26 @@ if (-not $isAdmin) {
     exit 1
   }
   $p.WaitForExit()
-  if (Test-Path $log) { Get-Content $log -Encoding UTF8 }
+  if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Encoding UTF8 }
   exit $p.ExitCode
 }
 
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+& icacls.exe $logDir /setowner '*S-1-5-32-544' /C | Out-Null
+& icacls.exe $logDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if (-not $LogName -or $LogName -notmatch '^[A-Za-z0-9._-]+$') {
+  $LogName = 'replace-dll-' + [guid]::NewGuid().ToString('N') + '.log'
+}
+$log = Join-Path $logDir $LogName
+
 function Say($text) {
-  Add-Content -Path $log -Value $text -Encoding UTF8
+  Add-Content -LiteralPath $log -Value $text -Encoding UTF8
   Write-Host $text
 }
 
 try {
-  $root = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME' -ErrorAction Stop).WeaselRoot
+  $root = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME' -ErrorAction SilentlyContinue).WeaselRoot
+  if (-not $root) { $root = (Get-ItemProperty 'HKLM:\SOFTWARE\TranslateIME' -ErrorAction Stop).WeaselRoot }
   $output = Join-Path $PSScriptRoot '..\weasel\output' | Resolve-Path | Select-Object -ExpandProperty Path
   $sys32 = if ([Environment]::Is64BitProcess) { "$env:windir\System32" } else { "$env:windir\Sysnative" }
   $wow64 = "$env:windir\SysWOW64"
@@ -57,8 +68,8 @@ try {
     # 第一次替换前备份原版（安装目录里的就是安装包装进去的那份）
     foreach ($name in 'weaselx64.dll', 'weasel.dll') {
       $orig = Join-Path $root "$name.orig"
-      if (-not (Test-Path $orig)) {
-        Copy-Item (Join-Path $root $name) $orig
+      if (-not (Test-Path -LiteralPath $orig)) {
+        Copy-Item -LiteralPath (Join-Path $root $name) -Destination $orig
         Say "已备份原版：$orig"
       }
     }
@@ -67,21 +78,21 @@ try {
   $stamp = Get-Date -Format 'yyyyMMddHHmmss'
   foreach ($job in $jobs) {
     $src, $dst = $job
-    if (-not (Test-Path $src)) { throw "找不到 $src" }
-    if ((Test-Path $dst) -and (Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash) {
+    if (-not (Test-Path -LiteralPath $src)) { throw "找不到 $src" }
+    if ((Test-Path -LiteralPath $dst) -and (Get-FileHash -LiteralPath $src).Hash -eq (Get-FileHash -LiteralPath $dst).Hash) {
       Say "不用换（已经一样）：$dst"
       continue
     }
-    if (Test-Path $dst) {
+    if (Test-Path -LiteralPath $dst) {
       # 正在用的 DLL 不能覆盖，但能改名
-      Rename-Item -Path $dst -NewName ("{0}.old-{1}" -f (Split-Path $dst -Leaf), $stamp)
+      Rename-Item -LiteralPath $dst -NewName ("{0}.old-{1}" -f (Split-Path $dst -Leaf), $stamp)
     }
-    Copy-Item $src $dst
+    Copy-Item -LiteralPath $src -Destination $dst
     Say "已替换：$dst"
     # 顺手删掉以前留下的旧文件（还被程序占用的删不掉，下次再删）
     Get-ChildItem (Split-Path $dst) -Filter ((Split-Path $dst -Leaf) + '.old-*') -ErrorAction SilentlyContinue |
       Where-Object Name -ne ("{0}.old-{1}" -f (Split-Path $dst -Leaf), $stamp) |
-      ForEach-Object { try { Remove-Item $_.FullName -ErrorAction Stop } catch {} }
+      ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch {} }
   }
   Say '完成。已经打开的程序要重启才会用上新的 DLL。'
   exit 0

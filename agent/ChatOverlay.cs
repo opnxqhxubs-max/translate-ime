@@ -14,6 +14,7 @@ internal sealed class ChatOverlay : Form
     private sealed record Entry(DateTime Time, string Original, string Text);
 
     private static readonly TimeSpan DimAfter = TimeSpan.FromSeconds(60);
+    private const int MaxDisplayChars = 240;
 
     private readonly AgentHost _host;
     private readonly List<Entry> _entries = new();
@@ -80,7 +81,8 @@ internal sealed class ChatOverlay : Form
     public void AddLines(IEnumerable<(string Original, string Text)> lines)
     {
         var now = DateTime.Now;
-        foreach (var (o, t) in lines) _entries.Add(new Entry(now, o, t));
+        foreach (var (o, t) in lines)
+            _entries.Add(new Entry(now, Translator.Truncate(o, MaxDisplayChars), Translator.Truncate(t, MaxDisplayChars)));
         var max = _host.Settings.Config.Chat.MaxLines;
         if (_entries.Count > max) _entries.RemoveRange(0, _entries.Count - max);
         Redraw();

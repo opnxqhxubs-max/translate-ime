@@ -112,15 +112,23 @@ public sealed class Settings
 
     public bool BackEnabled => Config.BackTranslation == "separate";
 
-    public LanguageOption FindLanguage(string codeOrName)
+    public bool TryFindLanguage(string codeOrName, out LanguageOption? lang)
     {
         foreach (var l in Config.Languages)
+        {
             if (string.Equals(l.Code, codeOrName, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(l.Name, codeOrName, StringComparison.OrdinalIgnoreCase))
-                return l;
-        // Unknown code: use it verbatim, so "繁体中文" or "Thai" still works.
-        return new LanguageOption { Code = codeOrName, Name = codeOrName, PromptName = codeOrName };
+            {
+                lang = l;
+                return true;
+            }
+        }
+        lang = null;
+        return false;
     }
+
+    public LanguageOption FindLanguage(string codeOrName) =>
+        TryFindLanguage(codeOrName, out var l) && l != null ? l : Config.Languages[0];
 
     public AppOptions? AppOptionsFor(string app) =>
         Config.Apps.TryGetValue(app, out var o) ? o : null;
@@ -139,13 +147,18 @@ public sealed class Settings
 
 public static class Paths
 {
-    public static string Dir { get; } = ResolveDir();
+    private static string? _overrideDir;
+    internal static void SetOverrideDir(string? dir) => _overrideDir = dir;
+
+    public static string Dir => _overrideDir ?? DefaultDir;
+    private static string DefaultDir { get; } = ResolveDir();
     public static string ConfigFile => Path.Combine(Dir, "config.json");
     public static string PromptFile => Path.Combine(Dir, "prompt.md");
     public static string BackPromptFile => Path.Combine(Dir, "back_prompt.md");
     public static string IncomingPromptFile => Path.Combine(Dir, "incoming_prompt.md");
     public static string StateFile => Path.Combine(Dir, "state.json");
     public static string LogFile => Path.Combine(Dir, "agent.log");
+    public static string AuthTokenFile => Path.Combine(Dir, "auth.token");
 
     // Portable mode if config.json sits next to the exe; otherwise %APPDATA%\TranslatorAgent.
     private static string ResolveDir()
@@ -212,31 +225,63 @@ public static class ConfigLoader
     private static string ReadPrompt(string path) =>
         File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n").Trim();
 
-    private static void Normalize(AgentConfig cfg)
+    internal static void Normalize(AgentConfig cfg)
     {
         if (cfg.Port is < 1 or > 65535) throw new InvalidDataException($"port 无效：{cfg.Port}");
-        if (cfg.Languages.Count == 0)
+        if (cfg.Llm == null) throw new InvalidDataException("llm 不能为空");
+        if (cfg.Languages == null || cfg.Languages.Count == 0)
             throw new InvalidDataException("languages 不能为空");
-        foreach (var l in cfg.Languages)
-        {
-            if (string.IsNullOrWhiteSpace(l.Code)) throw new InvalidDataException("languages 里有一项缺少 code");
-            if (string.IsNullOrWhiteSpace(l.Name)) l.Name = l.Code;
-            if (string.IsNullOrWhiteSpace(l.PromptName)) l.PromptName = l.Name;
-        }
-        cfg.Apps = new Dictionary<string, AppOptions>(
-            cfg.Apps.Select(kv => KeyValuePair.Create(kv.Key.Trim().ToLowerInvariant(), kv.Value)),
-            StringComparer.OrdinalIgnoreCase);
-        cfg.CacheSize = Math.Clamp(cfg.CacheSize, 0, 100_000);
+        cfg.Apps ??= new();
+        cfg.Game ??= new();
+        cfg.Chat ??= new();
+
+        cfg.Llm.BaseUrl = (cfg.Llm.BaseUrl ?? "").Trim();
+        if (!Uri.TryCreate(cfg.Llm.BaseUrl, UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidDataException($"llm.base_url 必须是有效的 http/https 地址，现在是：{cfg.Llm.BaseUrl}");
+        cfg.Llm.Model = (cfg.Llm.Model ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cfg.Llm.Model))
+            throw new InvalidDataException("llm.model 不能为空");
+        cfg.Llm.ApiKeyEnv = (cfg.Llm.ApiKeyEnv ?? "").Trim();
+        cfg.Llm.Proxy = (cfg.Llm.Proxy ?? "").Trim();
+        if (cfg.Llm.Proxy.Length > 0 && !string.Equals(cfg.Llm.Proxy, "system", StringComparison.OrdinalIgnoreCase) &&
+            !Uri.TryCreate(cfg.Llm.Proxy, UriKind.Absolute, out _))
+            throw new InvalidDataException($"llm.proxy 无效：{cfg.Llm.Proxy}");
         cfg.Llm.TimeoutSeconds = Math.Clamp(cfg.Llm.TimeoutSeconds, 1, 600);
-        cfg.Llm.ResponseFormat = cfg.Llm.ResponseFormat.Trim().ToLowerInvariant();
+        cfg.Llm.Temperature = Math.Clamp(cfg.Llm.Temperature, 0.0, 2.0);
+        cfg.Llm.MaxTokens = Math.Clamp(cfg.Llm.MaxTokens, 64, 16384);
+        cfg.Llm.ResponseFormat = (cfg.Llm.ResponseFormat ?? "json_schema").Trim().ToLowerInvariant();
         if (cfg.Llm.ResponseFormat is not ("json_schema" or "json_object" or "none"))
             throw new InvalidDataException($"llm.response_format 只能是 json_schema / json_object / none，现在是 {cfg.Llm.ResponseFormat}");
-        cfg.BackTranslation = cfg.BackTranslation.Trim().ToLowerInvariant();
+
+        foreach (var l in cfg.Languages)
+        {
+            if (l == null || string.IsNullOrWhiteSpace(l.Code)) throw new InvalidDataException("languages 里有一项缺少 code");
+            l.Code = l.Code.Trim();
+            if (string.IsNullOrWhiteSpace(l.Name)) l.Name = l.Code;
+            else l.Name = l.Name.Trim();
+            if (string.IsNullOrWhiteSpace(l.PromptName)) l.PromptName = l.Name;
+            else l.PromptName = l.PromptName.Trim();
+        }
+        var apps = new Dictionary<string, AppOptions>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in cfg.Apps)
+        {
+            if (kv.Value == null) continue;
+            apps[kv.Key.Trim().ToLowerInvariant()] = kv.Value;
+        }
+        cfg.Apps = apps;
+        cfg.CacheSize = Math.Clamp(cfg.CacheSize, 0, 100_000);
+        cfg.DefaultTarget = string.IsNullOrWhiteSpace(cfg.DefaultTarget) ? cfg.Languages[0].Code : cfg.DefaultTarget.Trim();
+        cfg.DefaultStyle = (cfg.DefaultStyle ?? "casual").Trim().ToLowerInvariant();
+        cfg.BackTranslation = (cfg.BackTranslation ?? "separate").Trim().ToLowerInvariant();
         if (cfg.BackTranslation is not ("separate" or "off"))
             throw new InvalidDataException($"back_translation 只能是 separate / off，现在是 {cfg.BackTranslation}");
 
         var g = cfg.Game;
-        CheckSendMode("game.send_mode", g.SendMode = g.SendMode.Trim().ToLowerInvariant());
+        g.Hotkey = (g.Hotkey ?? "Control+Alt+g").Trim();
+        g.LangCycleKey = (g.LangCycleKey ?? "Control+Alt+l").Trim();
+        g.ImeLanguage = (g.ImeLanguage ?? "").Trim();
+        CheckSendMode("game.send_mode", g.SendMode = (g.SendMode ?? "unicode").Trim().ToLowerInvariant());
         foreach (var (app, o) in cfg.Apps)
             if (o.SendMode != null) CheckSendMode($"apps.{app}.send_mode", o.SendMode = o.SendMode.Trim().ToLowerInvariant());
         g.CharIntervalMs = Math.Clamp(g.CharIntervalMs, 0, 200);
@@ -244,13 +289,17 @@ public static class ConfigLoader
         g.DebounceMs = Math.Clamp(g.DebounceMs, 0, 5000);
 
         var c = cfg.Chat;
+        c.SelectHotkey = (c.SelectHotkey ?? "Control+Alt+r").Trim();
+        c.ToggleHotkey = (c.ToggleHotkey ?? "Control+Alt+c").Trim();
+        c.OcrLanguage = string.IsNullOrWhiteSpace(c.OcrLanguage) ? "en-US" : c.OcrLanguage.Trim();
+        c.TargetName = string.IsNullOrWhiteSpace(c.TargetName) ? "简体中文" : c.TargetName.Trim();
         c.IntervalMs = Math.Clamp(c.IntervalMs, 200, 10_000);
         c.OcrScale = Math.Clamp(c.OcrScale, 1, 4);
         c.MaxLines = Math.Clamp(c.MaxLines, 1, 30);
         c.DisplaySeconds = c.DisplaySeconds <= 0 ? 0 : Math.Clamp(c.DisplaySeconds, 3, 3600);
         c.FontSize = Math.Clamp(c.FontSize, 6, 48);
         c.BackgroundAlpha = Math.Clamp(c.BackgroundAlpha, 0, 255);
-        c.OverlayPosition = c.OverlayPosition.Trim().ToLowerInvariant();
+        c.OverlayPosition = (c.OverlayPosition ?? "above").Trim().ToLowerInvariant();
         if (c.OverlayPosition is not ("above" or "below" or "left" or "right"))
             throw new InvalidDataException($"chat.overlay_position 只能是 above / below / left / right，现在是 {c.OverlayPosition}");
     }
@@ -287,6 +336,7 @@ public sealed class ChatRegion
 /// </summary>
 public sealed class StateStore
 {
+    private const int MaxEntriesPerMap = 500;
     private readonly object _lock = new();
     private Dictionary<string, string> _targets = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, ChatRegion> _regions = new(StringComparer.OrdinalIgnoreCase);
@@ -315,10 +365,10 @@ public sealed class StateStore
             {
                 var s = JsonSerializer.Deserialize<StateFile>(File.ReadAllText(Paths.StateFile, Encoding.UTF8), ConfigLoader.FileJson);
                 if (s == null) return;
-                foreach (var kv in s.Targets ?? new()) _targets[kv.Key] = kv.Value;
-                foreach (var kv in s.Styles ?? new())
+                foreach (var kv in (s.Targets ?? new()).Take(MaxEntriesPerMap)) _targets[kv.Key] = kv.Value;
+                foreach (var kv in (s.Styles ?? new()).Take(MaxEntriesPerMap))
                     if (kv.Value is "formal" or "casual") _styles[kv.Key] = kv.Value;
-                foreach (var kv in s.ChatRegions ?? new())
+                foreach (var kv in (s.ChatRegions ?? new()).Take(MaxEntriesPerMap))
                     if (kv.Value is { Width: > 0, Height: > 0 }) _regions[kv.Key] = kv.Value;
                 _chatEnabled = s.ChatEnabled;
             }
@@ -338,6 +388,11 @@ public sealed class StateStore
     {
         lock (_lock)
         {
+            if (!_targets.ContainsKey(app) && _targets.Count >= MaxEntriesPerMap)
+            {
+                Log.Warn($"state.json targets 已达上限（{MaxEntriesPerMap}），忽略新增 app={app}");
+                return;
+            }
             _targets[app] = code;
             Save();
         }
@@ -353,6 +408,11 @@ public sealed class StateStore
         lock (_lock)
         {
             if (_styles.TryGetValue(app, out var old) && old == style) return;
+            if (!_styles.ContainsKey(app) && _styles.Count >= MaxEntriesPerMap)
+            {
+                Log.Warn($"state.json styles 已达上限（{MaxEntriesPerMap}），忽略新增 app={app}");
+                return;
+            }
             _styles[app] = style;
             Save();
         }
@@ -367,6 +427,11 @@ public sealed class StateStore
     {
         lock (_lock)
         {
+            if (!_regions.ContainsKey(app) && _regions.Count >= MaxEntriesPerMap)
+            {
+                Log.Warn($"state.json chat_regions 已达上限（{MaxEntriesPerMap}），忽略新增 app={app}");
+                return;
+            }
             _regions[app] = region;
             Save();
         }

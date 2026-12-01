@@ -37,7 +37,7 @@ internal sealed class RegionSelector : Form
     public static Rectangle? Pick(IntPtr window, string hint)
     {
         var monitor = Screen.FromHandle(window).Bounds;
-        var shot = new Bitmap(monitor.Width, monitor.Height);
+        using var shot = new Bitmap(monitor.Width, monitor.Height);
         using (var g = Graphics.FromImage(shot))
             g.CopyFromScreen(monitor.Location, Point.Empty, monitor.Size);
         using var form = new RegionSelector(monitor, shot, hint);
@@ -48,7 +48,6 @@ internal sealed class RegionSelector : Form
             Native.SetForegroundWindow(form.Handle);
         };
         form.ShowDialog();
-        shot.Dispose();
         return form.Result;
     }
 
@@ -90,8 +89,10 @@ internal sealed class RegionSelector : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (!_dragging) return;
-        _sel = Rectangle.FromLTRB(Math.Min(_start.X, e.X), Math.Min(_start.Y, e.Y),
-                                  Math.Max(_start.X, e.X), Math.Max(_start.Y, e.Y));
+        var x = Math.Clamp(e.X, 0, ClientSize.Width);
+        var y = Math.Clamp(e.Y, 0, ClientSize.Height);
+        _sel = Rectangle.FromLTRB(Math.Min(_start.X, x), Math.Min(_start.Y, y),
+                                  Math.Max(_start.X, x), Math.Max(_start.Y, y));
         Invalidate();
     }
 
