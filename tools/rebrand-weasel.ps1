@@ -180,11 +180,19 @@ Edit-File 'WeaselSetup\imesetup.cpp' ($clsid + $profile + @(
 Edit-File 'WeaselSetup\WeaselSetup.cpp' @(
   $regKey,
   (Rule 'L"Software\\Rime\\weasel' 'L"Software\\TranslateIME'),
+  (Rule '// default user dir %APPDATA%\Rime' '// default user dir %APPDATA%\TranslateIME'),
+  (Rule 'ExpandEnvironmentStringsW(L"%APPDATA%\\Rime", _path, _countof(_path));' "ExpandEnvironmentStringsW(L`"%APPDATA%\\TranslateIME`", _path,`n                              _countof(_path));"),
   (Rule 'L"\\WeaselServer.exe"' 'L"\\TranslateIMEServer.exe"'))
 Edit-File 'WeaselSetup\WeaselLanguageProfile.ps1' @(
   (Rule "'weasel.ime'" "'translateime.ime'"))
+Edit-File 'arm64x_wrapper\WeaselTSF_arm64.def' @(
+  (Rule 'weaselARM64.dll' 'translateimeARM64.dll'))
+Edit-File 'arm64x_wrapper\WeaselTSF_x64.def' @(
+  (Rule 'weaselx64.dll' 'translateimex64.dll'))
 Edit-File 'WeaselIPCServer\WeaselServerImpl.cpp' @(
   (Rule 'L"(WEASEL)Furandōru-Sukāretto-"' 'L"(TranslateIME)Server-"'))
+Edit-File 'WeaselServer\WeaselService.h' @(
+  (Rule 'L"WeaselInputService"' 'L"TranslateIMEInputService"'))
 Edit-File 'WeaselServer\WeaselServer.vcxproj' @(
   (Rule '<RootNamespace>WeaselServer</RootNamespace>(?!\r?\n\s*<TargetName>)' "<RootNamespace>WeaselServer</RootNamespace>`n    <TargetName>TranslateIMEServer</TargetName>" -Regex -Done '<TargetName>TranslateIMEServer</TargetName>'),
   (Rule '$(ProjectName).exe' 'TranslateIMEServer.exe'))
@@ -229,11 +237,16 @@ Edit-File 'output\install.bat' @(
   (Rule 'WeaselServer.exe' 'TranslateIMEServer.exe'))
 Edit-File 'output\uninstall.bat' @(
   (Rule '/v WeaselServer ' '/v TranslateIMEServer '))
+Edit-File 'output\rime-install-config.bat' @(
+  (Rule 'rem set rime_dir=%APPDATA%\Rime' 'set rime_dir=%APPDATA%\TranslateIME'),
+  (Rule 'HKEY_CURRENT_USER\SOFTWARE\Rime\Weasel' 'HKEY_CURRENT_USER\SOFTWARE\TranslateIME'))
 
 # 上游的测试脚本里写死了 TIP（语言:CLSID+配置 GUID）和注册表路径
 Edit-File 'test\TestWeaselUpgrade.ps1' @(
   $clsid[0], $profile[0],
-  (Rule 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel' 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME'))
+  (Rule 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel' 'HKLM:\SOFTWARE\WOW6432Node\TranslateIME'),
+  (Rule '\weasel.ime' '\translateime.ime'),
+  (Rule "'weasel.ime'" "'translateime.ime'"))
 Edit-File 'test\TestWeaselLanguageProfile.ps1' @(
   $clsid[0], $profile[0],
   (Rule "'weasel.ime'" "'translateime.ime'"))
