@@ -55,11 +55,11 @@
 
 #### 方案 B：使用本地 Ollama（完全离线免费，无需 API Key）
 
-1. 安装 [Ollama](https://ollama.com/) 后，在终端执行一次：
+1. 安装 [Ollama](https://ollama.com/) 后，在终端拉取默认配置里的模型（或拉取你喜欢的其它模型，再改 `config.json` 的 `llm.model`）：
    ```powershell
-   ollama pull qwen2.5:7b
+   ollama pull qwen3:4b-instruct-2507-q4_K_M
    ```
-2. `config.json` 默认配置就是本机 `http://127.0.0.1:11434/v1` + `qwen2.5:7b`，**不需要改任何配置**即可直接使用。
+2. `config.json` 默认地址就是本机 `http://127.0.0.1:11434/v1` + `qwen3:4b-instruct-2507-q4_K_M`，拉完即可直接使用。
 
 ---
 

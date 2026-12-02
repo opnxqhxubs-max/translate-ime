@@ -218,9 +218,13 @@ Edit-File 'WeaselServer\xmake.lua' @(
   (Rule '"WeaselServer.exe"' '"TranslateIMEServer.exe"'),
   (Rule '"WeaselServer.pdb"' '"TranslateIMEServer.pdb"'))
 Edit-File 'build.bat' @(
+  (Rule 'VERSION_MINOR=17' 'VERSION_MINOR=4'),
+  (Rule 'VERSION_PATCH=4' 'VERSION_PATCH=1'),
   (Rule 'rem quit WeaselServer.exe before building' 'rem quit TranslateIMEServer.exe before building'),
   (Rule 'output\weaselserver.exe' 'output\TranslateIMEServer.exe'))
 Edit-File 'xbuild.bat' @(
+  (Rule 'VERSION_MINOR=17' 'VERSION_MINOR=4'),
+  (Rule 'VERSION_PATCH=4' 'VERSION_PATCH=1'),
   (Rule 'rem quit WeaselServer.exe before building' 'rem quit TranslateIMEServer.exe before building'),
   (Rule 'output\weaselserver.exe' 'output\TranslateIMEServer.exe'))
 Edit-File 'get-rime.ps1' @(

@@ -89,7 +89,7 @@
     "toggle_hotkey": "Control+Alt+c",
     // 多久截一次图（毫秒）
     "interval_ms": 800,
-    // OCR 语言（Windows 自带 OCR，要装对应语言包）。本机已有：en-US、zh-Hans-CN
+    // OCR 语言（Windows 自带 OCR，需在 Windows「设置 → 时间和语言 → 语言」中安装对应语言包，如 en-US、ja、ko、zh-Hans-CN）
     "ocr_language": "en-US",
     // 截图放大倍数，游戏字小的话 2 倍识别率高很多
     "ocr_scale": 2,

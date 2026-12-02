@@ -54,7 +54,7 @@ exit /b 0
 
 :installer
 rem Same version numbers build.bat uses for a non-release build.
-set WEASEL_VERSION=0.17.4
+set WEASEL_VERSION=0.4.1
 set WEASEL_BUILD=0
 for /f %%i in ('git tag -l %WEASEL_VERSION%') do for /f %%n in ('git rev-list %WEASEL_VERSION%..HEAD --count') do set WEASEL_BUILD=%%n
 for /f %%i in ('git rev-parse --short HEAD') do set PRODUCT_VERSION=%WEASEL_VERSION%.%WEASEL_BUILD%.%%i
