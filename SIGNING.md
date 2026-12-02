@@ -1,58 +1,68 @@
-# 代码签名调研（2026-11-28）
+# 代码签名说明与 SignPath Foundation 接入指南
 
-## 1. 先回答：这个 DLL 需不需要签名？
+## 1. 未签名能不能用？
 
-**自己用的话，不签名也能用。**
+**日常使用不签名也可以运行**，但在以下场景下有正规代码签名会好得多：
 
-- 微软当前的 [IME 要求文档](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements)（2026-10-02 更新）**没有**写签名要求。它只说基于 IMM32 的输入法会被系统拦截；TSF 输入法加载后，要受宿主程序 AppContainer 的限制。
-- Windows 8 时代的[旧文档](https://learn.microsoft.com/en-us/windows/win32/w8cookbook/third-party-input-method-editors)曾要求第三方输入法「必须数字签名」，否则在商店应用里会被拦截。新文档已经不再这样写，但未签名的 DLL 在 UWP/商店应用（比如开始菜单搜索、设置）里能不能加载，还要在 M3 时实测。
-- weasel 上游的 CI（`.github/workflows/ci.yml`）里没有签名步骤。
-- 本机的 Smart App Control 是**关闭**的（`VerifiedAndReputablePolicyState = 0`），不会拦截未签名的 DLL。
+| 场景 | 未签名的后果 | 正规签名（如 SignPath Foundation） |
+| --- | --- | --- |
+| 发给他人下载安装 | Windows SmartScreen 弹蓝屏警告，杀软误报率偏高 | 大幅降低误报，并可逐步积累 SmartScreen 信誉 |
+| 开启 Smart App Control 的电脑 | 未签名且无信誉的 EXE / DLL 会被直接拦截 | 可通过验证 |
+| 有反作弊的游戏 | TSF DLL 进游戏可能被拦截 | **游戏模式本来就不让 DLL 进游戏**，与签名无关 |
+| 仅允许微软签名模块的进程 | 无法加载 | 第三方证书同样无法加载 |
 
-**签名真正有用的场合：**
+---
 
-| 场景 | 未签名的后果 | 签名能不能解决 |
-|---|---|---|
-| 开着 Smart App Control 的电脑 | 未签名、没有信誉的 DLL 和 EXE 会被拦截 | 能。需要由受信任 CA 签发的证书 |
-| 有反作弊的游戏 | TSF DLL 进入游戏进程后可能被拦截，甚至触发封号风险 | 不一定。很多反作弊只放行自己白名单里的模块；**游戏模式本来就不让 DLL 进游戏** |
-| 只允许微软签名模块的进程 | 加载不了 | 不能。第三方证书一样加载不了 |
-| 发给别人下载安装 | SmartScreen 警告，杀毒软件误报的概率更高 | 能减少误报。SmartScreen 信誉要靠下载量慢慢积累，签名不能立刻消除警告 |
+## 2. SignPath Foundation（免费开源代码签名）准备与申请步骤
 
-## 2. 开源项目的签名渠道
+SignPath Foundation 为符合条件的开源项目免费提供受信任代码签名证书（签发主体显示为 **SignPath Foundation**，不暴露开发者个人姓名）。
 
-### A. SignPath Foundation（免费）
-- 条款：<https://signpath.org/terms.html>（有项目反映这页标着 draft，申请前要再确认一次）
-- **证书签发给 SignPath Foundation**，签名里显示的发布者是「SignPath Foundation」，不是你本人。
-- 要求：
-  - 采用 OSI 认可的许可证（GPL-3.0 可以），不能包含任何闭源组件；
-  - 负责签名的团队，必须就是开发维护这个项目、拥有代码仓库的团队；
-  - 所有成员在 SignPath 和代码仓库上都要开启两步验证（MFA）；
-  - 项目主页要公开一份代码签名政策（code signing policy）；
-  - 二进制必须在 CI 上从源码可验证地构建（GitHub Actions 加 SignPath 集成），每次签名请求都要人工审批；
-  - **fork 项目要审查上游的代码变更**，签署上游代码有额外限制。
-- 需要提交申请并通过审核，不保证能批下来。实际上要求项目是公开的、有发布版本和文档、在持续开发。
-- **和我们的冲突**：规格里写的是「仅自用」；而且这是 weasel 的 fork，大部分代码来自上游。要申请就得改成公开项目：GitHub 公开仓库、出发布版、写签名政策、在 CI 上构建（上游的 `ci.yml` 可以直接沿用）。
+### 已完成的仓库准备工作
+- 公开 GitHub 仓库（GPL-3.0，无闭源组件）：`opnxqhxubs-max/translate-ime` 与 `opnxqhxubs-max/translate-ime-weasel`。
+- 在主页 [README.md](README.md#code-signing-policy) 及 Release 说明中添加了符合条款要求的 **Code signing policy**（含团队角色、隐私声明原句、卸载说明）。
+- `agent/TranslatorAgent.csproj` 已设置规范一致的文件元数据（`Product=translate-ime`、`Version` / `FileVersion` / `AssemblyVersion` 与 Release tag 保持一致）。
+- `.github/workflows/agent.yml` 已在 GitHub-hosted runner 上自动编译、执行全部单元测试、构建单文件 `TranslatorAgent.exe`，并单独上传 `TranslatorAgent-unsigned-<tag>` Artifact 供 SignPath 直接拉取签名。
 
-### B. Certum Open Source Code Signing（付费，个人可以申请）
-- 商品页：<https://shop.certum.eu/open-source-code-signing-on-simplysign.html>
-- 证书里写的是**你本人的姓名**，前面带「Open Source Developer」字样。这个名字会公开显示在每个签名里，有隐私上的代价。
-- 身份验证方式：视频验证、公证、eID 等。
-- 价格：商城里有一项标价 €69（含税），另有一项「set」€359；哪个对应云端 SimplySign 版本，页面上没写清楚，买之前要确认。
-- 从 2026-02-27 起，单张代码签名证书最长有效期是 459 天，必须每年续期。
-- 私钥保存在 SimplySign 云端或者硬件令牌里，不能导出 PFX，所以在 CI 里签名会比较麻烦。
+### 关于 `translate-ime-weasel`（Weasel fork）的注意事项
+SignPath Foundation 条款对 fork 上游项目的二进制签名有额外限制（要求上游项目本身发布已签名构建，而上游 `rime/weasel` 目前未签名）。因此：
+1. **建议先以 100% 原创代码仓库 `opnxqhxubs-max/translate-ime`（`TranslatorAgent.exe`）作为申请主体**；
+2. 在申请说明中如实注明输入法组件来自 `opnxqhxubs-max/translate-ime-weasel`（`rime/weasel` 的 GPL-3.0 fork），由 SignPath 审核决定是否一并纳入或先仅签 `TranslatorAgent.exe`。
 
-### C. Azure Artifact Signing（原 Trusted Signing，按月收费）
-- 定价页：<https://azure.microsoft.com/pricing/details/artifact-signing/>
-- 这次没查到个人开发者支持哪些国家。以前个人验证只开放给美国和加拿大，中国个人大概率用不了。**未核实**。
+### 开发者本人需要完成的申请步骤
+1. 确认你的 GitHub 账号（`@opnxqhxubs-max`）已开启 **两步验证（2FA / MFA）**。
+2. 在浏览器打开 <https://signpath.org/apply>（如果表单空白，请临时关闭当前页面的广告拦截或安全软件对 `js-eu1.hsforms.net` 的拦截）。
+3. 填写项目信息（主页填 `https://github.com/opnxqhxubs-max/translate-ime`，许可证 `GPL-3.0`，CI 平台 `GitHub Actions`），完成 reCAPTCHA 验证并提交。
+4. 等待 SignPath 团队邮件回复审核结果。
 
-### D. 自签名证书（免费，只在自己的电脑上受信任）
-- 用 `New-SelfSignedCertificate -Type CodeSigningCert` 生成证书，导入到本机的「受信任的根证书颁发机构」和「受信任的发布者」，再在构建脚本里调用 `signtool sign`（本机已有：`C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe`）。
-- 只有导入了这张证书的电脑才认这个签名，别人的电脑不认。Smart App Control 认不认本机自签的根证书，不确定，要实测。
-- 注意：把自签名的根证书导入受信任根，相当于给自己的电脑开了一个信任口子。私钥要设成不可导出，并妥善保管。
+---
 
-## 3. 建议
+## 3. 审批通过后的 GitHub Actions 接入方式
 
-1. **现在（自用阶段）**：不签名，或者用 D 方案自签名。本机的 Smart App Control 是关着的，不签名也不影响使用。
-2. **如果以后想公开发布给别人用**：首选 **A：SignPath Foundation**，免费，而且不暴露个人姓名。前提是先把项目公开：GitHub 公开仓库、GPL-3.0、在 CI 上构建（沿用上游的 `ci.yml`）、写签名政策、出几个发布版，然后再提交申请。
-3. **SignPath 不批的话**，退而求其次用 **B：Certum 开源证书**。要付费，每年续期，而且签名里会公开你的姓名。
-4. 不管选哪种，游戏模式都会保证 DLL 不进入游戏进程，所以签名和反作弊之间没有直接关系。
+SignPath 审核通过后，按以下 4 步即可在发布 tag 时自动签名：
+
+1. 在 GitHub 仓库安装官方 **SignPath GitHub App**，并在 SignPath 控制台将 `opnxqhxubs-max/translate-ime` 配置为 Trusted Build System（Artifact Configuration 仅勾选签名 `TranslatorAgent.exe`，强制校验 `ProductName = translate-ime`）。
+2. 在仓库 `Settings → Secrets and variables → Actions` 添加以下两个 Secret：
+   - `SIGNPATH_ORGANIZATION_ID`
+   - `SIGNPATH_API_TOKEN`
+3. 在 `.github/workflows/agent.yml` 的 `release` 任务中（`download-artifact` 之前）加入官方签名步骤（建议同样锁定到最新 Commit SHA）：
+   ```yaml
+   - name: Submit signing request to SignPath
+     uses: signpath/github-action-submit-signing-request@v3 # 接入时请固定为 Commit SHA
+     with:
+       api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+       organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+       project-slug: 'translate-ime'
+       signing-policy-slug: 'release-signing'
+       github-artifact-id: ${{ needs.build.outputs.unsigned_artifact_id }}
+       wait-for-completion: true
+       output-artifact-directory: './signed-exe'
+   ```
+   然后用 `./signed-exe/TranslatorAgent.exe` 重新打包 zip 并重算 `SHA256SUMS.txt` 发布即可（每次签发会在 SignPath 后台触发一次人工审批通知）。
+4. 正式启用签名后，将 [README.md](README.md#code-signing-policy) 中的提示语从「正在申请」改为正式生效状态。
+
+---
+
+## 4. 其他备选方案（备查）
+
+- **Certum Open Source Code Signing**：付费（需每年续期 + 身份验证），证书会公开显示申请者真实姓名（`Open Source Developer, <姓名>`）。
+- **本机自签名证书（仅自用）**：使用 `New-SelfSignedCertificate -Type CodeSigningCert` 配合 `signtool sign`，仅在手动导入了根证书的本机受信任。

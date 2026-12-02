@@ -11,6 +11,16 @@
     <AssemblyName>TranslatorAgent</AssemblyName>
     <RootNamespace>TranslatorAgent</RootNamespace>
     <Version>0.4.0</Version>
+    <AssemblyVersion>0.4.0.0</AssemblyVersion>
+    <FileVersion>0.4.0.0</FileVersion>
+    <InformationalVersion>0.4.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>translate-ime</Product>
+    <AssemblyTitle>TranslatorAgent</AssemblyTitle>
+    <Description>Local translation agent and game overlay for translate-ime</Description>
+    <Company>translate-ime contributors</Company>
+    <Copyright>Copyright (c) translate-ime contributors (GPL-3.0)</Copyright>
+    <RepositoryUrl>https://github.com/opnxqhxubs-max/translate-ime</RepositoryUrl>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
